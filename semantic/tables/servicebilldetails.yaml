@@ -1,0 +1,71 @@
+version: v1
+table: ServiceBillDetails
+schema_name: dbo
+description: This table contains the details of each service provided in a service bill. This table is used to store the individual service entries within a service bill. It includes details such as the discount amount, patient share, payer share, quantity, and other relevant information related to the billing of services.
+columns:
+- name: Id
+  type: int
+  IS_NULLABLE: 'NO'
+  description: Column Id
+- name: BillId
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the service bill id for the service bill details. this value comes from the ServiceBill table. This links the service bill details to a specific service bill. Column BillId
+- name: ServiceId
+  type: date
+  IS_NULLABLE: 'YES'
+  description:
+- name: PatientShare
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: this is the total gross amount for the service bill. Column GrossAmount
+- name: PayerShare
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: this is the discount percentage for the service bill. Column DiscountPercentage
+- name: Rate
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the tax percentage for the service bill. Column TaxPercentage
+- name: DiscountPercentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the cess percentage for the service bill. Column CessPercentage
+- name: Quantity
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the round-off amount for the service bill. Column RoundOff
+- name: Expense
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the net amount for the service bill. Column NetAmount
+- name: VAT_Amount
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This is the payment mode for the service bill. Column PaymentMode
+- name: InduvidualDiscount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the discount amount for the service bill. Column DiscountAmount
+- name: ServicePrescriptionId
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the referral discount percentage for the service bill. Column ReferralDiscountPercentage
+- name: Active
+  type: int
+  IS_NULLABLE: 'YES'
+  description: this is the active status for the service bill. It indicates whether the service bill is currently active or inactive. Column Active
+- name: TPS_Id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the internal identifier for the patient. Column TPS_Id
+- name: BranchId
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Branch where this record belongs (BranchMaster.BranchId)  
+
+branch_column: BranchId             
+
+branch_linked: "Id IN (SELECT PatientId FROM dbo.Appointment WHERE BranchId IN ({branch_ids}))"
+
+business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

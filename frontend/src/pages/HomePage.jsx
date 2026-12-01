@@ -42,9 +42,7 @@ export default function HomePage() {
         <section aria-labelledby="kpi-heading">
           <div className="section-heading">
             <h2 id="kpi-heading">Key indicators</h2>
-            {data && !loading && (
-              <span className="section-heading__meta">Loaded in {data.query_time_ms} ms</span>
-            )}
+            
           </div>
           {error && (
             <div className="home-alert" role="alert">

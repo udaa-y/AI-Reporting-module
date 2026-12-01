@@ -1,0 +1,20 @@
+version: v1
+table: DenialMaster
+schema_name: dbo
+description: This table contains the list of denials which can be recieved on an insurance claim. This table is used to map the denial codes to the denial descriptions so that we can analyse which ones are most common. 
+columns:
+- name: Id
+  type: int
+  IS_NULLABLE: 'NO'
+  description: Column Id
+- name: DenialCode
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: The code representing the type of denial. Column DenialCode
+- name: DenialDescription
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: A detailed description of the denial. Column DenialDescription
+
+
+business_notes: for a user query, never return any ID  in the output. It is an internal identifier and should not be exposed to end users.

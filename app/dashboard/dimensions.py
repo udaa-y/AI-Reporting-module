@@ -82,7 +82,7 @@ LIST_COLUMNS = [
     ("visit_date", "Visit Date", "a.VisitDate"),
     ("branch", "Branch", "br.BranchName"),
     ("patient", "Patient", "p.Name"),
-    ("fileno", "File No.", "p.FileNo"),
+    ("fileno", "File No.", "p.FileNumber"),
     ("doctor", "Doctor", "e.Name"),
     ("department", "Department", "e.Department"),
     ("status", "Status", "a.VisitStatus"),

@@ -24,6 +24,6 @@ columns:
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)  
 
-branch_column: BranchId           # filtered to the selected branch(es) automatically  
+branch_column: BranchId             
 branch_linked: "Id IN (SELECT Appointment FROM dbo.Complaints WHERE BranchId IN ({branch_ids}))"
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

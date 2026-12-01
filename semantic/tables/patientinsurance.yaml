@@ -1,0 +1,132 @@
+version: v1
+table: PatientInsurance
+schema_name: dbo
+description: Table PatientInsurance in dbo schema. This table contains patient insurance details.
+columns:
+- name: Id
+  type: int
+  IS_NULLABLE: 'NO'
+  description: Column Id
+- name: PatientId
+  type: int
+  IS_NULLABLE: 'YES'
+  description: this is the patient id for the patient insurance. This links the patient insurance to a specific patient. Column PatientId
+- name: InsuranceCompanyId
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the insurance company code for the insurance company. this value comes from the InsuranceCompany table. It specifies the unique identifier for each insurance company. Column Code
+- name: OP_Patient_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the patient co-pay for the insurance company. Column OP_Patient_CoPay
+- name: Dental_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: this is the dental co-pay for the insurance company. Column Dental_CoPay
+- name: Maternity_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the maternity co-pay for the insurance company. Column Maternity_CoPay
+- name: Optical_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the optical co-pay for the insurance company. Column Optical_CoPay
+- name: Lab_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the lab co-pay for the insurance company. Column Lab_CoPay
+- name: GP_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the general practitioner co-pay for the insurance company. Column GP_CoPay
+- name: Radiology_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the radiology co-pay for the insurance company. Column Radiology_CoPay
+- name: Vaccine_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the vaccine co-pay for the insurance company. Column Vaccine_CoPay
+- name: ENT_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the ENT co-pay for the insurance company. Column ENT_CoPay
+- name: Drug_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the drug co-pay for the insurance company. Column Drug_CoPay
+- name: Reimbursement_CoPay
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the reimbursement co-pay for the insurance company. Column Reimbursement_CoPay
+- name: OP_Patient_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the patient co-pay percentage for the insurance company. Column OP_Patient_CoPay_Percentage
+- name: Dental_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the dental co-pay percentage for the insurance company. Column Dental_CoPay_Percentage
+- name: Maternity_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the maternity co-pay percentage for the insurance company. Column Maternity_CoPay_Percentage
+- name: Optical_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the optical co-pay percentage for the insurance company. Column Optical_CoPay_Percentage
+- name: Lab_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the lab co-pay percentage for the insurance company. Column Lab_CoPay_Percentage
+- name: GP_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the general practitioner co-pay percentage for the insurance company. Column GP_CoPay_Percentage
+- name: Radiology_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the radiology co-pay percentage for the insurance company. Column Radiology_CoPay_Percentage
+- name: Vaccine_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the vaccine co-pay percentage for the insurance company. Column Vaccine_CoPay_Percentage
+- name: ENT_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the ENT co-pay percentage for the insurance company. Column ENT_CoPay_Percentage
+- name: Drug_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the drug co-pay percentage for the insurance company. Column Drug_CoPay_Percentage
+- name: Reimbursement_CoPay_Percentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the reimbursement co-pay percentage for the insurance company. Column Reimbursement_CoPay_Percentage
+- name: MinimumAmount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: this is the minimum amount that the insurance company will cover. Column MinimumAmount
+- name: MaximumAmount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the maximum amount that the insurance company will cover. Column MaximumAmount
+
+- name: Active
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the active status for the insurance company. It indicates whether the insurance company is currently active or inactive. Column Active
+- name: TPS_Id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the internal identifier for the patient. Column TPS_Id
+- name: BranchId
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Branch where this record belongs (BranchMaster.BranchId)  
+
+branch_column: BranchId             
+
+branch_linked: "Id IN (SELECT PatientId FROM dbo.Appointment WHERE BranchId IN ({branch_ids}))"
+
+business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

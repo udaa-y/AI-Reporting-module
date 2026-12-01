@@ -148,3 +148,14 @@ BranchRegion varchar(100),
 BranchAddress varchar (255),
 HQ_Branch int
 );
+
+
+--procedure to get the appointment details by appointment id
+
+
+ CREATE   PROCEDURE [dbo].[sp_GetAppointmentDetails]     @AppointmentId INT AS BEGIN     SET NOCOUNT ON;      SELECT         -- Patient and Appointment details         A.Id AS AppointmentId,         A.VisitDate,         A.PatientId,   P.Name as PatientNam
+e,   P.FileNo,   P.DateOfBirth,   P.Gender,   P.Nationality,         A.DoctorId,   E.Name as DoctorName,   E.Department as DoctorDepartment,         A.VisitStatus,         A.PatientType,         A.ParentAppointment,         A.eRxReferenceNumber,         A
+.TPS_Id AS Appointment_TPS_Id,         A.BranchId AS Appointment_BranchId,           -- Complaint details         C.Id AS ComplaintId,         C.Complaint,         C.TPS_Id AS Complaint_TPS_Id,         C.BranchId AS Complaint_BranchId,    -- Diagnosis det
+ails   D.DiagnosisCode,    D.DiagnosisName,    D.DiagnosisType,    --Service details   S.ServiceCode,   S.ServiceName,   S.ServiceType,   S.Quantity,   S.Cost,    --Medicine details   M.MedicineCode,   M.MedicineName,   M.MedicineType,   M.Quantity,   M.U
+seType       FROM dbo.Appointment A   LEFT JOIN Patient P   ON A.PatientId = P.Id      LEFT JOIN dbo.Complaints C         ON A.Id = C.Appointment    LEFT JOIN dbo.Employee E   ON A.DoctorId = E.Id   LEFT JOIN dbo.diagnosisPrescription D   ON A.Id = D.Appo
+intmentId   LEFT JOIN dbo.ServicePrescription S   ON A.Id = S.Appointment   LEFT JOIN dbo.MedicinePrescription M   ON A.Id = M.Appointment      WHERE A.Id = @AppointmentId;  END 

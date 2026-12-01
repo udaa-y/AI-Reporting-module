@@ -44,7 +44,7 @@ columns:
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)  
 
-branch_column: BranchId           # filtered to the selected branch(es) automatically    
+branch_column: BranchId             
 
 branch_linked: "Id IN (SELECT PatientId FROM dbo.Appointment WHERE BranchId IN ({branch_ids}))"
 

@@ -1,0 +1,44 @@
+version: v1
+table: InsuranceCompany
+schema_name: dbo
+description: Table InsuranceCompany in dbo schema. This table contains insurance company details including CompanyId, Company name and discount percentage information etc.
+columns:
+- name: Id
+  type: int
+  IS_NULLABLE: 'NO'
+  description: Column Id
+- name: Name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This is the insurance company name for the insurance company. It provides a human-readable label for each insurance company. Column Name
+- name: Code
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This is the insurance company code for the insurance company. It specifies the unique identifier for each insurance company. Column Code
+- name: ConsultationDiscountPercentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the consultation discount percentage for the insurance company. Column ConsultationDiscountPercentage
+- name: OtherServiceDiscountPercentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the other service discount percentage for the insurance company. Column OtherServiceDiscountPercentage
+- name: PharmacyDiscountPercentage
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the pharmacy discount percentage for the insurance company. Column PharmacyDiscountPercentage
+- name: DrugDiscount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the drug discount percentage for the insurance company. Column DrugDiscount
+- name: Active
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the active status for the insurance company. It indicates whether the insurance company is currently active or inactive. Column Active
+- name: TPS_Id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the internal identifier for the diagnosis. Column TPS_Id
+
+
+business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.
