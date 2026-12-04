@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import DateRangeFilter from "../components/filters/DateRangeFilter.jsx";
+import PageHero from "../components/layout/PageHero.jsx";
 import KpiGrid from "../components/kpi/KpiGrid.jsx";
 import { useDashboardKpis } from "../hooks/useDashboardKpis.js";
 import AppointmentsSection from "../sections/appointments/AppointmentsSection.jsx";
@@ -12,33 +13,30 @@ import "./HomePage.css";
 
 export default function HomePage() {
   const [range, setRange] = useState(() => rangeForPreset(DEFAULT_PRESET));
-  const { branchId, current } = useBranch();
+  const { branchId } = useBranch();
   const { data, loading, error, reload } = useDashboardKpis(range, branchId);
 
   return (
     <div className="home">
-      <section className="home-hero">
-        <div className="home-hero__inner">
-          <div>
-              <p className="home-hero__eyebrow">
-              Overview · {branchId === null ? "All branches" : current?.name ?? "Your branch"}
-            </p>
-            <h1 className="home-hero__title">Clinic Performance</h1>
-            <p className="home-hero__subtitle">
-              {formatRange(range.from, range.to)}
-              {data?.previous_range && (
-                <span className="home-hero__compare">
-                  {" "}· vs {COMPARE_LABELS[data.previous_range.compare]} (
-                  {formatRange(data.previous_range.from, data.previous_range.to)})
-                </span>
-              )}
-            </p>
-          </div>
-          <DateRangeFilter value={range} onChange={setRange} />
-        </div>
-      </section>
+      <PageHero
+        module="Overview"
+        title="Clinic Performance"
+        subtitle={
+          <>
+            {formatRange(range.from, range.to)}
+            {data?.previous_range && (
+              <span className="page-hero__compare">
+                {" "}· vs {COMPARE_LABELS[data.previous_range.compare]} (
+                {formatRange(data.previous_range.from, data.previous_range.to)})
+              </span>
+            )}
+          </>
+        }
+      >
+        <DateRangeFilter value={range} onChange={setRange} />
+      </PageHero>
 
-      <div className="home-content">
+      <div className="page-content">
         <section aria-labelledby="kpi-heading">
           <div className="section-heading">
             <h2 id="kpi-heading">Key indicators</h2>

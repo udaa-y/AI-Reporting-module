@@ -32,6 +32,11 @@ columns:
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)
 
+- name : ClinicianLicense
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This column contains the clinician license number for the employee. This is applicable only for employees who are doctors. Column ClinicianLicense  
+
 branch_column: BranchId           
 
 branch_linked: "Id IN (SELECT DoctorId FROM dbo.Appointment WHERE BranchId IN ({branch_ids}))"

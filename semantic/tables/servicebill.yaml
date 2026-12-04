@@ -19,22 +19,6 @@ columns:
   type: decimal
   IS_NULLABLE: 'YES'
   description: this is the total gross amount for the service bill. Column GrossAmount
-- name: DiscountPercentage
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: this is the discount percentage for the service bill. Column DiscountPercentage
-- name: TaxPercentage
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: This is the tax percentage for the service bill. Column TaxPercentage
-- name: CessPercentage
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: This is the cess percentage for the service bill. Column CessPercentage
-- name: RoundOff
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: This is the round-off amount for the service bill. Column RoundOff
 - name: NetAmount
   type: decimal
   IS_NULLABLE: 'YES'
@@ -43,14 +27,6 @@ columns:
   type: varchar
   IS_NULLABLE: 'YES'
   description: This is the payment mode for the service bill. Column PaymentMode
-- name: DiscountAmount
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: This is the discount amount for the service bill. Column DiscountAmount
-- name: ReferralDiscountPercentage
-  type: decimal
-  IS_NULLABLE: 'YES'
-  description: This is the referral discount percentage for the service bill. Column ReferralDiscountPercentage
 - name: InsuranceCompanyId
   type: int
   IS_NULLABLE: 'YES'

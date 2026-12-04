@@ -2,8 +2,7 @@ import { NavLink } from "react-router-dom";
 import { LogOut } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext.jsx";
 import BranchSelector from "./BranchSelector.jsx";
-
-import { NAV_ITEMS } from "./navItems.js";
+import { NAV_ITEMS, canOpen } from "./navItems.js";
 import "./Header.css";
 
 function BrandMark() {
@@ -35,19 +34,7 @@ export default function Header() {
           {user && <BranchSelector />}
         </NavLink>
 
-        <nav className="app-nav" aria-label="Main">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => `app-nav__link${isActive ? " is-active" : ""}`}
-            >
-              <Icon size={16} strokeWidth={2} aria-hidden="true" />
-              <span className="app-nav__label">{label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        
                 {user && (
           <div className="user-menu">
             <span className="user-menu__avatar" aria-hidden="true">{initials(user.display_name)}</span>
@@ -62,6 +49,32 @@ export default function Header() {
           </div>
         )}
       </div>
+
+      {user && (
+        <nav className="module-bar" aria-label="Modules">
+          <div className="module-bar__inner">
+            {NAV_ITEMS.filter((item) => canOpen(item, user)).map(({ to, label, icon: Icon, end, soon }) =>
+              soon ? (
+                <span key={to} className="module-bar__link is-soon" aria-disabled="true" title={`${label} is coming soon`}>
+                  <Icon size={16} strokeWidth={2} aria-hidden="true" />
+                  {label}
+                  <span className="module-bar__soon"></span>
+                </span>
+              ) : (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  className={({ isActive }) => `module-bar__link${isActive ? " is-active" : ""}`}
+                >
+                  <Icon size={16} strokeWidth={2} aria-hidden="true" />
+                  {label}
+                </NavLink>
+              ),
+            )}
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

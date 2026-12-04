@@ -11,10 +11,6 @@ columns:
   type: int
   IS_NULLABLE: 'YES'
   description: This is the service bill id for the service bill details. this value comes from the ServiceBill table. This links the service bill details to a specific service bill. Column BillId
-- name: ServiceId
-  type: date
-  IS_NULLABLE: 'YES'
-  description:
 - name: PatientShare
   type: decimal
   IS_NULLABLE: 'YES'
@@ -40,10 +36,10 @@ columns:
   IS_NULLABLE: 'YES'
   description: This is the net amount for the service bill. Column NetAmount
 - name: VAT_Amount
-  type: varchar
+  type: decimal
   IS_NULLABLE: 'YES'
   description: This is the payment mode for the service bill. Column PaymentMode
-- name: InduvidualDiscount
+- name: IndividualDiscount
   type: decimal
   IS_NULLABLE: 'YES'
   description: This is the discount amount for the service bill. Column DiscountAmount

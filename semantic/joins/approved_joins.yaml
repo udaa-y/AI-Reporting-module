@@ -103,5 +103,80 @@ approved_joins:
     notes: "Branch where the diagnosis was recorded."
 
 
+  - from_table :     DenialMaster
+    to_table :       Remittance
+    join_type :      LEFT JOIN
+    condition :      "dm.DenialCode = r.DenialCode"
+    aliases :        {DenialMaster: "dm", Remittance: "r"}
+    notes :          "Connects denial codes to remittance records. Use this connection to get the denial code details and the denial reason for each remittance record." 
 
+  - from_table : ServiceBill
+    to_table : ServiceBillDetails
+    join_type : LEFT JOIN
+    condition : "sb.Id = sbd.BillId"
+    aliases : {ServiceBill: "sb", ServiceBillDetails: "sbd"}
+    notes : "Connects service bills to their detailed line items. Use this connection to get the details of each service bill, including the services, prices, and quantities etc."
+
+  - from_table : ServiceBillDetails
+    to_table : ServicePrescription
+    join_type : LEFT JOIN
+    condition : "sbd.ServicePrescriptionId = sp.Id"
+    aliases : {ServiceBillDetails: "sbd", ServicePrescription: "sp"}
+    notes : "Connects service bill details to the corresponding service prescriptions. Use this connection to get the exact service names, codes etc. for each services mentioned in the service bill details."
+
+
+  - from_table : EClaim_Submission
+    to_table: ServiceBill
+    join_type : LEFT JOIN   
+    condition : "ecs.ServiceBillId = sb.Id"
+    aliases : {EClaim_Submission: "ecs", ServiceBill: "sb"}
+    notes : "Connects claim submissions to the corresponding service bills. Use this connection to get the transaction date, service bill id. if a bill id is present in this table with active = 1, that means the bill has been submitted for claim processing."  
+
+  - from_table : EClaim_Resubmission
+    to_table: ServiceBill
+    join_type : LEFT JOIN   
+    condition : "ecr.ServiceBillId = sb.Id"
+    aliases : {EClaim_Resubmission: "ecr", ServiceBill: "sb"}
+    notes : "Connects claim resubmissions to the corresponding service bills. Use this connection to get the transaction date, service bill id. if a bill id is present in this table with active = 1, that means the bill has been resubmitted for claim processing."
   
+  - from_table : Patient
+    to_table : PatientInsurance
+    join_type : LEFT JOIN
+    condition : "p.Id = ic.PatientId"
+    aliases : {Patient: "p", PatientInsurance: "ic"}
+    notes : "This connection allows you to get the extra patient details of the patient holding the insurance incase required"
+
+  - from_table : InsuranceCompany
+    to_table : PatientInsurance
+    join_type : LEFT JOIN
+    condition : "ic.Id = p.InsuranceCompanyId"
+    aliases : {InsuranceCompany: "ic", PatientInsurance: "p"}
+    notes : "Connects insurance companies to their patients. Use this connection to get the patient's insurance details like insurance name, code etc. for each patient."
+
+  - from_table : EClaim_Submission
+    to_table : Remittance
+    join_type : LEFT JOIN
+    condition : "ecs.ClaimId = r.RemittanceId"
+    aliases : {EClaim_Submission: "ecs", Remittance: "r"}
+    notes : "Connects claim submissions to their corresponding remittance records. Use this connection to get claims which have been processed and the remittance details for each claim submission. We can use this table to know how many submitted claims have been processed and how many are pending for processing."
+
+  - from_table : EClaim_Resubmission
+    to_table : Remittance
+    join_type : LEFT JOIN
+    condition : "ecr.ClaimId = r.RemittanceId"
+    aliases : {EClaim_Resubmission: "ecr", Remittance: "r"}
+    notes : "Connects claim resubmissions to their corresponding remittance records. Use this connection to get claims which have been processed and the remittance details for each claim resubmission. We can use this table to know how many resubmitted claims have been processed and how many are pending for processing."
+
+  - from_table : InsuranceCompany
+    to_table : Remittance
+    join_type : LEFT JOIN
+    condition : "ic.Code = r.SenderId"
+    aliases : {InsuranceCompany: "ic", Remittance: "r"}
+    notes : "Connects insurance companies to their remittance records. Use this connection to get the remittance details for each insurance company, including the sender id and other relevant information."  
+
+  - from_table : Remittance
+    to_table : ServicePrescription
+    join_type : LEFT JOIN
+    condition : "r.Code = sp.ServiceCode"  
+    aliases : {Remittance: "r", ServicePrescription: "sp"}
+    notes : "Connects remittance records to the corresponding service prescriptions. Use this connection to get the service details for each remittance record also get the services which has been partially paid or denied by the insurance company. This connection is useful to get the remittance details for each service prescribed in the service prescription table."
