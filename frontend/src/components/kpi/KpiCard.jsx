@@ -1,15 +1,7 @@
 import {
-  Activity,
-  ArrowDownRight,
-  ArrowUpRight,
-  CalendarCheck,
-  Minus,
-  Pill,
-  Repeat,
-  Stethoscope,
-  UserPlus,
-  Users,
-  Wallet,
+  Activity, ArrowDownRight, ArrowUpRight, Ban, CalendarCheck, CheckCircle2, Clock, FileCheck2, FileText,
+  Hourglass, Minus, Percent, Pill, Receipt, Repeat, RotateCcw, Send, ShieldAlert, Stethoscope, UserPlus,
+  Users, Wallet,
 } from "lucide-react";
 
 import { COMPARE_LABELS } from "../../utils/dateRanges.js";
@@ -26,18 +18,38 @@ const ICONS = {
   active_doctors: Stethoscope,
   service_revenue: Wallet,
   medicines_prescribed: Pill,
+  // Insurance (GET /api/insurance/kpis)
+  claims_submitted: Send,
+  billed_amount: Receipt,
+  accepted_claims: CheckCircle2,
+  rejected_claims: Ban,
+  pending_claims: Clock,
+  resubmitted_claims: RotateCcw,
+  first_pass_rate: FileCheck2,
+  claimed_amount: FileText,
+  received_amount: Wallet,
+  denied_amount: ShieldAlert,
+  collection_rate: Percent,
+  outstanding_amount: Hourglass,
 };
 
-function Trend({ change }) {
+/**
+ * Change badge. The arrow shows the direction; the colour shows whether that is
+ * good: for KPIs where lower is better (rejections, pending…) a rise is red.
+ * unit "pts" = percentage-point change (rates).
+ */
+function Trend({ change, unit, better = "higher" }) {
   if (change === null || change === undefined) {
     return <span className="kpi-trend is-neutral">New</span>;
   }
   const direction = change > 0 ? "up" : change < 0 ? "down" : "flat";
   const Icon = { up: ArrowUpRight, down: ArrowDownRight, flat: Minus }[direction];
+  const good = better === "lower" ? change < 0 : change > 0;
+  const tone = direction === "flat" ? "flat" : good ? "up" : "down";
   return (
-    <span className={`kpi-trend is-${direction}`}>
+    <span className={`kpi-trend is-${tone}`}>
       <Icon size={14} strokeWidth={2.5} aria-hidden="true" />
-      {formatChange(change)}
+      {formatChange(change, unit)}
     </span>
   );
 }
@@ -57,7 +69,7 @@ export default function KpiCard({ kpi, compare = "period" }) {
       </header>
       <div className="kpi-card__value">{formatKpiValue(kpi.value, kpi.format)}</div>
       <footer className="kpi-card__footer">
-        <Trend change={kpi.change_pct} />
+          <Trend change={kpi.change_pct} unit={kpi.change_unit} better={kpi.better} />
         <span className="kpi-card__previous">
           vs {formatCompact(kpi.previous, kpi.format)} {compare === "year" ? "last year" : "previous period"}
         </span>

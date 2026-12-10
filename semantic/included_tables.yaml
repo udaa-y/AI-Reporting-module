@@ -22,3 +22,24 @@ tables:
 
   - name: BranchMaster
     description: "Clinic branches (name, code, region, HQ flag). Join on BranchId for branch-wise reports."
+
+  - name: InsuranceCompany
+    description: "Stores insurance company details including name, code, and TPS identifier."
+
+  - name: EClaim_Submission
+    description: "Stores insurance claim submission details, including service bill reference, claim ID, transaction date, active status, and TPS identifier."
+  
+  - name: EClaim_ReSubmission
+    description: "Stores details of re-submitted insurance claims, including original claim reference (ClaimId), re-submission date, and TPS identifier."
+
+  - name: Remittance
+    description: "Stores remittance details for insurance claims, including claim reference, remittance date, amount paid, denial codes, and TPS identifier."
+  
+  - name: DenialMaster
+    description: "Stores denial reason details for insurance claims, including denial code, description, and TPS identifier."
+
+  - name: ServiceBill
+    description: "Stores service bill details, including patient reference, bill date, gross amount, net amount and TPS identifier."
+
+  - name: ServiceBillDetails
+    description:  "stores detailed line items for each service bill, including service reference, quantity, price, payer share, discount and TPS identifier."  

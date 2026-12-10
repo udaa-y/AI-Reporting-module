@@ -1,0 +1,88 @@
+/* Insurance page — builds on the shared panel / appt-* styles (AppointmentsSection.css) */
+
+.ins-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.ins-grid-2 .panel { margin-top: 28px; }
+
+@media (max-width: 960px) {
+  .ins-grid-2 { grid-template-columns: 1fr; gap: 0; }
+}
+
+.ins-panel .panel__header { margin-bottom: 8px; }
+
+.ins-chart {
+  position: relative;
+  cursor: pointer;
+}
+
+.ins-date-note {
+  margin-left: 4px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+/* Export buttons sit on the dark banner, next to "Key indicators" */
+.ins-export {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ins-export__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid rgba(191, 227, 255, 0.35);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--white);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: background 0.15s ease;
+}
+
+.ins-export__btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.ins-export__btn:disabled { opacity: 0.7; cursor: progress; }
+
+.ins-export__error {
+  max-width: 360px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: #fde8e6;
+  color: var(--color-negative);
+  font-size: var(--text-xs);
+}
+
+.ins-spin { animation: ins-spin 0.9s linear infinite; }
+@keyframes ins-spin { to { transform: rotate(360deg); } }
+
+/* Company table */
+.ins-company-table { margin-top: 14px; }
+
+.ins-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.data-table tr.is-selected td { background: var(--sky-50); }
+.data-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--sky-500); }
+
+.data-table tfoot td {
+  border-top: 2px solid var(--color-border);
+  background: #f7fafd;
+}
+
+.data-table td.ins-denied { color: var(--color-negative); font-weight: 600; }

@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
         "/auth": backend,
         "/assistant": backend,
         "/vanna": backend,
+        "/api": backend,          // newer modules (e.g. /api/insurance) — page URLs stay free
       },
     },
   };
