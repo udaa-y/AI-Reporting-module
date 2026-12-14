@@ -110,6 +110,13 @@ approved_joins:
     aliases :        {DenialMaster: "dm", Remittance: "r"}
     notes :          "Connects denial codes to remittance records. Use this connection to get the denial code details and the denial reason for each remittance record." 
 
+  - from_table :     Employee
+    to_table :       Remittance
+    join_type :      LEFT JOIN
+    condition :      "e.ClinicianLicense = r.ClinicianLicense"
+    aliases :        {Employee: "e", Remittance: "r"}
+    notes :          "Connects clinicians to remittance records. Use this connection to get the clinician details for each remittance record. This can also be used to find the doctors who get most denials and the reasons for the denials as well as their good performance." 
+  
   - from_table : ServiceBill
     to_table : ServiceBillDetails
     join_type : LEFT JOIN
