@@ -159,7 +159,7 @@ def test_staff_only_sees_their_sections(client):
     login(client, "reception")
     keys = [s["key"] for s in client.get("/assistant/scopes").json()["scopes"]]
     assert keys == [x["key"] for x in scopes_for("staff")]
-    assert "services" not in keys and "claims" not in keys
+    assert "services" not in keys and "billing" not in keys
     r = client.post("/assistant/ask", json={"force_llm": True, "scope": "services", "question": "Revenue by service?"})
     assert r.status_code == 403
 
@@ -169,7 +169,7 @@ def test_admin_and_superadmin_see_all_sections(client):
         login(client, user)
         keys = [s["key"] for s in client.get("/assistant/scopes").json()["scopes"]]
         assert keys == [x["key"] for x in scopes_for("admin")]
-        assert {"services", "claims", "denials"} <= set(keys)
+        assert {"services", "billing", "submissions", "denials"} <= set(keys)
         client.post("/auth/logout")
 
 

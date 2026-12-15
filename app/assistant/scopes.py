@@ -9,8 +9,10 @@ SQL validator — a question asked in "Appointments" can never read other tables
 
   tables     semantic-layer table names (semantic/tables/*.yaml) the AI may use
   roles      which staff roles may ask in this section ("admin", "staff")
-  icon       lucide-react icon name shown in the UI
+  icon       lucide-react icon name shown in the UI (add new ones to SCOPE_ICONS in AskAI.jsx)
+  group      heading the section is listed under in the section dropdown
   starters   example questions shown on an empty chat
+  compare_starters  branch-comparison questions shown to Super Admins
 """
 
 from dataclasses import dataclass, field
@@ -27,6 +29,7 @@ class Scope:
     icon: str = "MessageSquare"
     starters: Tuple[str, ...] = ()
     compare_starters: Tuple[str, ...] = ()
+    group: str = "Clinic"
 
     @property
     def all_tables(self) -> Tuple[str, ...]:
@@ -138,30 +141,75 @@ SCOPES: List[Scope] = [
     ),
 
     # ── Insurance (views from scripts/sql/006_insurance_ask_ai_views.sql) ──────
+    # Super Admins always; admins only for their own branch. Saved questions for
+    # these sections are in semantic/few_shots/insurance.yaml (scope = the key below).
     Scope(
-        key="claims",
-        label="Claims & Remittance",
-        description="Insurance claims submitted, billing, payments received, collection and pending claims (ageing)",
-        tables=("vw_Ins_Submissions", "vw_Ins_Resubmissions", "vw_Ins_Bills", "vw_Ins_Remittance",
-                "vw_Ins_PendingClaims", "ServiceBill", "ServiceBillDetails", "ServicePrescription",
+        key="billing",
+        label="Billing",
+        group="Insurance",
+        description="Insurance bills, payment mode split (insurance / cash / company), services billed and insured patients",
+        tables=("vw_Ins_Bills", "vw_Ins_Submissions", "vw_Ins_Remittance", "ServiceBill", "ServiceBillDetails", "ServicePrescription",
                 "InsuranceCompany", "PatientInsurance", "Patient", "Employee"),
-        roles=("admin",),                    # Super Admins always; admins see only their branch
+        roles=("admin",),
         icon="Receipt",
         starters=(
+            "Total insurance billed amount this month",
+            "Insurance vs cash vs company billing this month",
+            "Top 10 services billed to insurance this month",
+        ),
+        compare_starters=("Insurance billed amount by branch this month",),
+    ),
+    Scope(
+        key="submissions",
+        label="Claim Submissions",
+        group="Insurance",
+        description="Claims submitted, claimed amounts by insurer / doctor / department, and pending claims (ageing)",
+        tables=("vw_Ins_Submissions", "vw_Ins_PendingClaims", "InsuranceCompany", "Patient", "Employee"),
+        roles=("admin",),
+        icon="Send",
+        starters=(
             "How many claims were submitted this month?",
-            "How much did insurers pay us this month?",
-            "Billed vs claimed vs received by month this year",
+            "Claims submitted by insurer this month",
             "Pending claims ageing",
         ),
-        compare_starters=(
-            "Claims submitted by branch this month",
-            "Amount received by branch by month this year",
+        compare_starters=("Claims submitted by branch this month", "Pending claims ageing by branch"),
+    ),
+    Scope(
+        key="resubmissions",
+        label="Resubmissions",
+        group="Insurance",
+        description="Claims resubmitted after a denial, by insurer and doctor, and whether they were paid afterwards",
+        tables=("vw_Ins_Resubmissions", "vw_Ins_Remittance", "vw_Ins_Submissions", "InsuranceCompany", "Employee"),
+        roles=("admin",),
+        icon="RotateCcw",
+        starters=(
+            "How many claims were resubmitted this month?",
+            "Resubmitted claims by month this year",
+            "Resubmission success this year",
         ),
+        compare_starters=("Resubmitted claims by branch this month",),
+    ),
+    Scope(
+        key="remittance",
+        label="Remittance",
+        group="Insurance",
+        description="Payments received from insurers, claim outcomes, collection rate, first-pass rate and turnaround",
+        tables=("vw_Ins_Remittance", "vw_Ins_Submissions", "vw_Ins_Resubmissions", "vw_Ins_Bills",
+                "InsuranceCompany", "Employee"),
+        roles=("admin",),
+        icon="Wallet",
+        starters=(
+            "How much did insurers pay us this month?",
+            "Claim status this month",
+            "Billed vs claimed vs received by month this year",
+        ),
+        compare_starters=("Amount received by branch this month", "Amount received by branch by month this year"),
     ),
     Scope(
         key="denials",
         label="Denials",
-        description="Denied claims and services, denial reasons, insurers, clinicians and resubmissions",
+        group="Insurance",
+        description="Denied claims and services, denial reasons, insurers and clinicians with the most denials",
         tables=("vw_Ins_Remittance", "vw_Ins_Resubmissions", "vw_Ins_Submissions",
                 "DenialMaster", "InsuranceCompany", "Employee"),
         roles=("admin",),
@@ -170,7 +218,6 @@ SCOPES: List[Scope] = [
             "What is our denial rate this month?",
             "Top 10 denial reasons this month",
             "Which insurers deny the most this year?",
-            "Resubmission success this year",
         ),
         compare_starters=("Denial rate by branch this month",),
     ),
@@ -191,7 +238,7 @@ def scopes_for(role: str) -> List[dict]:
     """Sections a role may use, in display order (what the UI receives)."""
     return [
         {"key": s.key, "label": s.label, "description": s.description,
-         "icon": s.icon, "starters": list(s.starters),
+         "icon": s.icon, "group": s.group, "starters": list(s.starters),
          "compare_starters": list(s.compare_starters) if role == "superadmin" else []}
         for s in SCOPES if _allowed(role, s)
     ]

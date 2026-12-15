@@ -280,8 +280,11 @@ class SemanticLoader:
         return docs
 
     def reload(self) -> None:
-        """Drop cached definitions so the next load re-reads the YAML files."""
+        """Drop cached definitions so the next load re-reads the YAML files
+        (also the saved questions in semantic/few_shots/*.yaml)."""
         self._tables = self._metrics = self._joins = self._few_shots = None
+        from app.assistant.library import get_library
+        get_library().reload()
 
     # ── Internal YAML loader ──────────────────────────────────────────────────
 

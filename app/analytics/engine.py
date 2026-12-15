@@ -547,11 +547,20 @@ def quick_summary(columns: List[str], rows: List[Dict[str, Any]], today: Optiona
 
     out = analyze(columns, rows, today)
     hl, roles = out["highlights"], _roles(columns, rows)
-    measure = roles["measures"][0] if roles["measures"] else None
+    # Rates, percentages and averages cannot be added up: total a count/amount column instead,
+    # and only average a rate when nothing else is available.
+    is_ratio = lambda c: re.search(r"pct|percent|rate|avg|average|days", str(c), re.I)   # noqa: E731
+    additive = [m for m in roles["measures"] if not is_ratio(m)]
+    measure = (additive or roles["measures"] or [None])[0]
     parts = []
-    if measure:
+    if measure and not is_ratio(measure):
         total = sum(float(r[measure]) for r in rows if isinstance(r.get(measure), (int, float)))
         parts.append(f"**{_fmt(total)}** {_pretty(measure)} in total across {len(rows):,} rows.")
+    elif measure:
+        vals = [float(r[measure]) for r in rows if isinstance(r.get(measure), (int, float))]
+        avg = sum(vals) / len(vals) if vals else 0
+        label = re.sub(r"^(avg|average)\s+", "", _pretty(measure))
+        parts.append(f"Average {label}: **{avg:,.1f}** across {len(rows):,} rows.")
     else:
         parts.append(f"**{len(rows):,}** records found.")
     branches = hl.get("branches")
@@ -562,7 +571,8 @@ def quick_summary(columns: List[str], rows: List[Dict[str, Any]], today: Optiona
     elif hl.get("breakdowns"):
         bd = hl["breakdowns"][0]
         top = bd["top"][0]
-        parts.append(f"Top {_pretty(bd['column'])}: **{top['name']}** ({_fmt(top['value'])}, {top['share']}% of the total).")
+        share = "" if measure and is_ratio(measure) else f", {top['share']}% of the total"   # no share of an average
+        parts.append(f"Top {_pretty(bd['column'])}: **{top['name']}** ({_fmt(top['value'])}{share}).")
     trend = hl.get("trend")
     if trend and trend.get("latest") and trend["latest"].get("change_pct") is not None:
         latest = trend["latest"]

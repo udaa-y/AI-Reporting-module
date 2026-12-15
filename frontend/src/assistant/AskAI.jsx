@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, Building2, CalendarCheck, Check, ChevronLeft, ClipboardList, GitCompare, History,
   MessageSquare, MessageSquarePlus, Pill, Sparkles, Stethoscope, Trash2, Users, X, Gauge, Activity,
-  Maximize2, Minimize2, Receipt, ShieldAlert,
+  Maximize2, Minimize2, Receipt, ShieldAlert, ChevronDown, Send, RotateCcw, Wallet,
 } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -24,6 +24,7 @@ function timeAgo(iso) {
 // Icon names used by sections in app/assistant/scopes.py — add new ones here.
 const SCOPE_ICONS = {
   CalendarCheck, Stethoscope, Pill, Users, Building2, ClipboardList, MessageSquare, Activity, Receipt, ShieldAlert,
+  Send, RotateCcw, Wallet,
 };
 
 const WIDE_KEY = "askai.wide";
@@ -128,6 +129,68 @@ function BranchPicker({ branches, value, onChange }) {
         </div>
       )}
     </span>
+  );
+}
+
+/**
+ * Section dropdown, grouped by `group` from app/assistant/scopes.py ("Clinic", "Insurance"…).
+ * Each section limits which tables the AI may use.
+ */
+function SectionPicker({ scopes, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const current = scopes.find((s) => s.key === value);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const groups = [];
+  for (const s of scopes) {
+    const name = s.group || "Sections";
+    let g = groups.find((x) => x.name === name);
+    if (!g) groups.push((g = { name, items: [] }));
+    g.items.push(s);
+  }
+  const pick = (key) => { onChange(key); setOpen(false); };
+
+  return (
+    <div className="askai__section" ref={ref}
+         onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } }}>
+      <button type="button" className="askai__section-btn" onClick={() => setOpen((o) => !o)}
+              aria-haspopup="listbox" aria-expanded={open} title={current?.description}>
+        <span className="askai__section-icon">{current && <ScopeIcon name={current.icon} size={15} />}</span>
+        <span className="askai__section-text">
+          <span className="askai__section-group">{current?.group || "Section"}</span>
+          <strong>{current?.label ?? "Choose a section"}</strong>
+        </span>
+        <ChevronDown size={16} className={`askai__section-chev${open ? " is-open" : ""}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="askai__section-menu" role="listbox" aria-label="Section">
+          {groups.map((g) => (
+            <div key={g.name} className="askai__section-groupbox">
+              <p className="askai__section-heading">{g.name}</p>
+              {g.items.map((s) => (
+                <button key={s.key} type="button" role="option" aria-selected={s.key === value}
+                        className={`askai__section-option${s.key === value ? " is-selected" : ""}`}
+                        onClick={() => pick(s.key)}>
+                  <span className="askai__section-icon"><ScopeIcon name={s.icon} size={15} /></span>
+                  <span className="askai__section-text">
+                    <strong>{s.label}</strong>
+                    <span>{s.description}</span>
+                  </span>
+                  {s.key === value && <Check size={15} className="askai__section-check" aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -276,20 +339,8 @@ export default function AskAI() {
           </div>
         ) : (
           <>
-            <div className="askai__scopes" role="radiogroup" aria-label="Section">
-              {chat.scopes.map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={chat.scope === s.key}
-                  title={s.description}
-                  className={`askai__scope${chat.scope === s.key ? " is-active" : ""}`}
-                  onClick={() => chat.setScope(s.key)}
-                >
-                  <ScopeIcon name={s.icon} /> {s.label}
-                </button>
-              ))}
+            <div className="askai__sectionbar">
+              <SectionPicker scopes={chat.scopes} value={chat.scope} onChange={chat.setScope} />
             </div>
 
             <div className="askai__messages" ref={listRef}>

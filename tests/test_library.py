@@ -205,6 +205,7 @@ def ins_lib(monkeypatch):
 
 
 INSURANCE_RULES = SemanticLoader("semantic").load_branch_rules()
+INSURANCE_SECTIONS = {"billing", "submissions", "resubmissions", "remittance", "denials"}
 
 
 def test_insurance_views_are_branch_aware():
@@ -218,7 +219,7 @@ def test_every_insurance_template_is_valid_and_branch_scoped(ins_lib):
     assert len(ins) >= 38
     ids = {t.id for t in ins_lib.templates()}
     for t in ins:
-        assert set(t.scopes) <= {"claims", "denials"}, t.id
+        assert set(t.scopes) <= INSURANCE_SECTIONS, t.id
         assert all(f in ids for f in t.followups), (t.id, t.followups)
         params, _ = ins_lib._params(t, None, None, TODAY)
         if t.insurer:
@@ -236,16 +237,16 @@ def test_every_insurance_template_is_valid_and_branch_scoped(ins_lib):
 
 
 @pytest.mark.parametrize("question, scope, template, period", [
-    ("How many claims did we submit last month?", "claims", "ins_claims_total", "last month"),
-    ("e-claims sent to insurers in Q1 2026", "claims", "ins_claims_total", "Q1 2026"),
-    ("how much did the insurance companies pay us this year", "claims", "ins_received_total", "this year"),
-    ("collection rate by payer this year", "claims", "ins_collection_rate_by_company", "this year"),
-    ("ageing report", "claims", "ins_pending_ageing", None),
-    ("Billed vs claimed vs received by month this year", "claims", "ins_billed_claimed_received_by_month", "this year"),
+    ("How many claims did we submit last month?", "submissions", "ins_claims_total", "last month"),
+    ("e-claims sent to insurers in Q1 2026", "submissions", "ins_claims_total", "Q1 2026"),
+    ("how much did the insurance companies pay us this year", "remittance", "ins_received_total", "this year"),
+    ("collection rate by payer this year", "remittance", "ins_collection_rate_by_company", "this year"),
+    ("ageing report", "submissions", "ins_pending_ageing", None),
+    ("Billed vs claimed vs received by month this year", "billing", "ins_billed_claimed_received_by_month", "this year"),
     ("most common rejection reasons last month", "denials", "ins_top_denial_reasons", "last month"),
     ("which payers deny the most this year", "denials", "ins_denied_by_company", "this year"),
     ("first time acceptance rate this month", "denials", "ins_first_pass_rate", "this month"),
-    ("were resubmitted claims paid this year", "denials", "ins_resubmission_outcome", "this year"),
+    ("were resubmitted claims paid this year", "resubmissions", "ins_resubmission_outcome", "this year"),
 ])
 def test_insurance_rewordings_match(ins_lib, question, scope, template, period):
     best, _ = ins_lib.match(question, scope, False, TODAY)
@@ -269,7 +270,7 @@ def test_insurer_named_in_question_filters_the_template(ins_lib):
 
 
 def test_insurer_with_a_template_that_cannot_filter_is_not_auto(ins_lib):
-    best, suggestions = ins_lib.match("claims submitted by insurer for AXA Gulf this month", "claims", False, TODAY)
+    best, suggestions = ins_lib.match("claims submitted by insurer for AXA Gulf this month", "submissions", False, TODAY)
     assert best is None or best.template.insurer
 
 
@@ -284,8 +285,8 @@ def test_explicit_followups_come_first_and_keep_the_insurer(ins_lib):
 def test_insurance_sections_are_admin_only():
     staff = [s["key"] for s in scopes_mod.scopes_for("staff")]
     admin = [s["key"] for s in scopes_mod.scopes_for("admin")]
-    assert "claims" not in staff and "denials" not in staff
-    assert {"claims", "denials"} <= set(admin)
+    assert not INSURANCE_SECTIONS & set(staff)
+    assert INSURANCE_SECTIONS <= set(admin)
     assert scopes_mod.scopes_for("superadmin")[-1]["compare_starters"]
 
 
@@ -311,7 +312,7 @@ def test_admin_asks_insurance_question_from_the_library(client, no_llm, ins_lib)
 
 def test_staff_cannot_use_insurance_sections(client, no_llm):
     login(client, "reception")
-    r = client.post("/assistant/ask", json={"scope": "claims", "question": "claims submitted this month"})
+    r = client.post("/assistant/ask", json={"scope": "submissions", "question": "claims submitted this month"})
     assert r.status_code == 403
 
 
@@ -319,3 +320,26 @@ def test_related_keeps_a_slightly_shorter_asked_period(ins_lib):
     related = ins_lib.related("denial rate last month", "denials", False, exclude="ins_denial_rate",
                               period=parse_period("last month", TODAY)[0])
     assert "last month" in related[0]          # November (30 days) still fits a "this month" default
+
+
+def test_every_insurance_section_has_questions_and_a_branch_comparison(ins_lib):
+    for key in INSURANCE_SECTIONS:
+        mine = [t for t in ins_lib.templates() if key in t.scopes]
+        assert len(mine) >= 4, key
+        assert any(t.branch_compare for t in mine), key
+
+
+def test_followups_are_usable_in_the_section(ins_lib):
+    for t in ins_lib.templates():
+        for f in t.followups:
+            assert set(ins_lib.get(f).scopes) & set(t.scopes), (t.id, f)
+
+
+def test_insurance_starters_are_saved_questions(ins_lib):
+    for s in scopes_mod.SCOPES:
+        if s.key not in INSURANCE_SECTIONS:
+            continue
+        for q in s.starters:
+            assert ins_lib.match(q, s.key, False, TODAY)[0], (s.key, q)
+        for q in s.compare_starters:
+            assert ins_lib.match(q, s.key, True, TODAY)[0], (s.key, q)

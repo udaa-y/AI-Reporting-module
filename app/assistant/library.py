@@ -460,17 +460,17 @@ class Library:
         self._templates: Optional[List[Template]] = None
         self._lock = threading.Lock()
         self._insurer_source = None                       # () -> [(id, name)], set by the API
-        self._insurers: Tuple[float, List[Tuple[int, str]]] = (0.0, [])
+        self._insurers: Tuple[Optional[float], List[Tuple[int, str]]] = (None, [])   # (loaded at, names)
 
     # Insurance company names ("…for Daman") -------------------------------------
     def set_insurer_source(self, fn) -> None:
         """fn() returns [(id, name)] of insurance companies; read at most every 10 minutes."""
         self._insurer_source = fn
-        self._insurers = (0.0, [])
+        self._insurers = (None, [])
 
     def insurers(self) -> List[Tuple[int, str]]:
         loaded_at, names = self._insurers
-        if self._insurer_source and time.monotonic() - loaded_at > 600:
+        if self._insurer_source and (loaded_at is None or time.monotonic() - loaded_at > 600):
             try:
                 names = [(int(i), str(n).strip()) for i, n in self._insurer_source() if n and str(n).strip()]
             except Exception as exc:                       # never block answering on this

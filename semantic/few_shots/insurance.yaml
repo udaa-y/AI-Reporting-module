@@ -1,6 +1,11 @@
 # semantic/few_shots/insurance.yaml
 # ─────────────────────────────────────────────────────────────────────────────
-# Verified insurance questions for Ask AI (sections "claims" and "denials").
+# Verified insurance questions for Ask AI. Sections (scope keys, app/assistant/scopes.py):
+#   billing · submissions · resubmissions · remittance · denials
+# HOW TO ADD A QUESTION: copy a template below, give it a new unique id, set `scope` to the
+# section(s) it belongs to, write the phrasings and the SQL, then restart Uvicorn (or, as a
+# Super Admin, POST /vanna/train). Branch comparisons: add `branch_compare: true` (Super Admins,
+# "All branches") and optionally list the question in that section's compare_starters.
 # Same format as examples.yaml, plus two optional keys:
 #   insurer     column to filter when the question names an insurance company
 #               ("…for Daman"). The SQL marks the spot with {insurer_filter},
@@ -19,152 +24,27 @@
 version: v2
 
 templates:
-  # ── Claims submitted ────────────────────────────────────────────────────────
-  - id: ins_claims_total
-    scope: claims
-    questions:
-      - "how many claims were submitted {period}"
-      - "claims submitted {period}"
-      - "total claims {period}"
-      - "number of claims sent to insurers {period}"
-      - "claimed amount {period}"
-    sql: |
-      SELECT COUNT(DISTINCT s.claim_id) AS ClaimsSubmitted, SUM(s.amount) AS ClaimedAmountAED
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
-    insurer: s.company_id
-    defaults: {period: "this month"}
-    chart: {type: stat, y: [ClaimsSubmitted, ClaimedAmountAED]}
-    followups: [ins_claims_by_company, ins_claims_by_month, ins_claims_vs_previous]
-
-  - id: ins_claims_by_month
-    scope: claims
-    questions:
-      - "claims submitted by month {period}"
-      - "monthly claims {period}"
-      - "claims trend {period}"
-      - "claimed amount by month {period}"
-    sql: |
-      SELECT FORMAT(s.dt, 'yyyy-MM') AS Month, COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
-      GROUP BY FORMAT(s.dt, 'yyyy-MM')
-      ORDER BY Month
-    insurer: s.company_id
-    defaults: {period: "this year"}
-    chart: {type: line, x: Month, y: [Claims]}
-    followups: [ins_claims_vs_previous, ins_claims_by_company]
-
-  - id: ins_claims_by_company
-    scope: claims
-    questions:
-      - "claims submitted by insurer {period}"
-      - "claims per insurer {period}"
-      - "which insurers received the most claims {period}"
-      - "claimed amount by insurer {period}"
-    sql: |
-      SELECT ISNULL(s.company_name, 'Not specified') AS InsuranceCompany,
-             COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to}
-      GROUP BY ISNULL(s.company_name, 'Not specified')
-      ORDER BY Claims DESC
-    defaults: {period: "this month"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [Claims]}
-    followups: [ins_received_by_company, ins_top_denial_reasons, ins_avg_claim_by_company]
-
-  - id: ins_claims_per_doctor
-    scope: claims
-    questions:
-      - "top {top_n} doctors by claims {period}"
-      - "claims submitted per doctor {period}"
-      - "which doctors have the most claims {period}"
-    sql: |
-      SELECT TOP {top_n} ISNULL(s.doctor_name, 'Not specified') AS Doctor,
-             COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
-      GROUP BY ISNULL(s.doctor_name, 'Not specified')
-      ORDER BY Claims DESC
-    insurer: s.company_id
-    defaults: {period: "this month", top_n: 10}
-    chart: {type: horizontal_bar, x: Doctor, y: [Claims]}
-    followups: [ins_denials_by_clinician, ins_claimed_by_department]
-
-  - id: ins_claimed_by_department
-    scope: claims
-    questions:
-      - "claimed amount by department {period}"
-      - "claims by department {period}"
-    sql: |
-      SELECT ISNULL(s.department, 'Not specified') AS Department,
-             SUM(s.amount) AS ClaimedAmountAED, COUNT(DISTINCT s.claim_id) AS Claims
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
-      GROUP BY ISNULL(s.department, 'Not specified')
-      ORDER BY ClaimedAmountAED DESC
-    insurer: s.company_id
-    defaults: {period: "this month"}
-    chart: {type: donut, x: Department, y: [ClaimedAmountAED]}
-    followups: [ins_claims_per_doctor, ins_claims_by_company]
-
-  - id: ins_claims_vs_previous
-    scope: claims
-    questions:
-      - "claims {period} vs previous"
-      - "compare claims {period} with the previous period"
-      - "how did claims change {period}"
-    sql: |
-      SELECT COUNT(DISTINCT CASE WHEN s.dt >= {date_from} THEN s.claim_id END) AS CurrentPeriod,
-             COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END) AS PreviousPeriod,
-             CAST(100.0 * (COUNT(DISTINCT CASE WHEN s.dt >= {date_from} THEN s.claim_id END)
-                         - COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END))
-                  / NULLIF(COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END), 0)
-                  AS DECIMAL(6, 1)) AS ChangePct
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {prev_from} AND s.dt < {date_to} {insurer_filter}
-    insurer: s.company_id
-    defaults: {period: "this month"}
-    chart: {type: stat, y: [CurrentPeriod, PreviousPeriod, ChangePct]}
-    followups: [ins_claims_by_month, ins_claims_by_company]
-
-  - id: ins_avg_claim_by_company
-    scope: claims
-    questions:
-      - "average claim value by insurer {period}"
-      - "average claimed amount per claim by insurer {period}"
-    sql: |
-      SELECT ISNULL(s.company_name, 'Not specified') AS InsuranceCompany,
-             CAST(AVG(s.amount) AS DECIMAL(12, 2)) AS AvgClaimAED, COUNT(DISTINCT s.claim_id) AS Claims
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to}
-      GROUP BY ISNULL(s.company_name, 'Not specified')
-      ORDER BY AvgClaimAED DESC
-    defaults: {period: "this year"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgClaimAED]}
-    followups: [ins_claims_by_company]
-
-  # ── Billing ─────────────────────────────────────────────────────────────────
+  # ── BILLING (section: billing) — bill date ──────────────────────────────────────────────────────
   - id: ins_billed_total
-    scope: claims
+    scope: billing
     questions:
-      - "total insurance billed amount {period}"
-      - "how much did we bill insurers {period}"
-      - "insurance billing {period}"
+    - "total insurance billed amount {period}"
+    - "how much did we bill insurers {period}"
+    - "insurance billing {period}"
     sql: |
       SELECT SUM(b.amount) AS BilledAmountAED, COUNT(*) AS Bills
       FROM vw_Ins_Bills b
       WHERE b.dt >= {date_from} AND b.dt < {date_to} {insurer_filter}
     insurer: b.company_id
-    defaults: {period: "this month"}
+    defaults: {period: this month}
     chart: {type: stat, y: [BilledAmountAED, Bills]}
-    followups: [ins_billed_by_month, ins_billed_claimed_received_by_month]
+    followups: [ins_billed_by_company, ins_billed_by_month, ins_billing_by_payment_mode]
 
   - id: ins_billed_by_month
-    scope: claims
+    scope: billing
     questions:
-      - "insurance billed amount by month {period}"
-      - "monthly insurance billing {period}"
+    - "insurance billed amount by month {period}"
+    - "monthly insurance billing {period}"
     sql: |
       SELECT FORMAT(b.dt, 'yyyy-MM') AS Month, SUM(b.amount) AS BilledAmountAED, COUNT(*) AS Bills
       FROM vw_Ins_Bills b
@@ -172,16 +52,16 @@ templates:
       GROUP BY FORMAT(b.dt, 'yyyy-MM')
       ORDER BY Month
     insurer: b.company_id
-    defaults: {period: "this year"}
+    defaults: {period: this year}
     chart: {type: area, x: Month, y: [BilledAmountAED]}
-    followups: [ins_billed_claimed_received_by_month]
+    followups: [ins_billed_claimed_received_by_month, ins_billed_by_company]
 
   - id: ins_billed_claimed_received_by_month
-    scope: claims
+    scope: [billing, remittance]
     questions:
-      - "billed vs claimed vs received by month {period}"
-      - "compare billed claimed and received {period}"
-      - "billing claims and remittance by month {period}"
+    - "billed vs claimed vs received by month {period}"
+    - "compare billed claimed and received {period}"
+    - "billing claims and remittance by month {period}"
     sql: |
       WITH m AS (
           SELECT FORMAT(dt, 'yyyy-MM') AS Month, SUM(amount) AS Billed, 0 AS Claimed, 0 AS Received
@@ -201,16 +81,16 @@ templates:
       GROUP BY Month
       ORDER BY Month
     insurer: company_id
-    defaults: {period: "this year"}
+    defaults: {period: this year}
     chart: {type: grouped_bar, x: Month, y: [BilledAED, ClaimedAED, ReceivedAED]}
-    followups: [ins_collection_rate_by_company, ins_received_by_month]
+    followups: [ins_billed_by_month, ins_received_by_month, ins_collection_rate_by_company]
 
   - id: ins_billing_by_payment_mode
-    scope: claims
+    scope: billing
     questions:
-      - "insurance vs cash vs company billing {period}"
-      - "billing by payment mode {period}"
-      - "insurance vs cash billing split {period}"
+    - "insurance vs cash vs company billing {period}"
+    - "billing by payment mode {period}"
+    - "insurance vs cash billing split {period}"
     sql: |
       SELECT ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified') AS PaymentMode,
              SUM(ISNULL(sb.NetAmount, 0)) AS NetAmountAED, COUNT(*) AS Bills
@@ -218,16 +98,16 @@ templates:
       WHERE sb.Active = 1 AND sb.BillDate >= {date_from} AND sb.BillDate < {date_to}
       GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified')
       ORDER BY NetAmountAED DESC
-    defaults: {period: "this month"}
+    defaults: {period: this month}
     chart: {type: donut, x: PaymentMode, y: [NetAmountAED]}
     followups: [ins_billed_total, ins_patients_by_payment_mode]
 
   - id: ins_top_services_payer_share
-    scope: claims
+    scope: billing
     questions:
-      - "top {top_n} services billed to insurance {period}"
-      - "services with the highest payer share {period}"
-      - "which services do insurers pay most for {period}"
+    - "top {top_n} services billed to insurance {period}"
+    - "services with the highest payer share {period}"
+    - "which services do insurers pay most for {period}"
     sql: |
       SELECT TOP {top_n} ISNULL(sp.ServiceName, 'Unknown service') AS Service,
              SUM(ISNULL(sbd.PayerShare, 0)) AS PayerShareAED, SUM(ISNULL(sbd.Quantity, 0)) AS Quantity
@@ -239,246 +119,208 @@ templates:
       GROUP BY ISNULL(sp.ServiceName, 'Unknown service')
       ORDER BY PayerShareAED DESC
     insurer: sb.InsuranceCompanyId
-    defaults: {period: "this month", top_n: 10}
+    defaults: {period: this month, top_n: 10}
     chart: {type: horizontal_bar, x: Service, y: [PayerShareAED]}
-    followups: [ins_most_denied_services]
+    followups: [ins_billed_by_company, ins_billed_total]
 
-  # ── Remittance and collection ───────────────────────────────────────────────
-  - id: ins_received_total
-    scope: claims
+  - id: ins_insured_patients_by_company
+    scope: billing
     questions:
-      - "how much did insurers pay us {period}"
-      - "amount received from insurers {period}"
-      - "total remittance received {period}"
-      - "insurance collections {period}"
+    - insured patients by insurer
+    - how many patients does each insurer cover
+    - active insurance policies by insurer
     sql: |
-      SELECT SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
-             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED,
-             COUNT(DISTINCT r.claim_id) AS ClaimsRemitted
-      FROM vw_Ins_Remittance r
-      WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-    insurer: r.company_id
-    defaults: {period: "this month"}
-    chart: {type: stat, y: [ReceivedAED, DeniedAED, ClaimsRemitted]}
-    followups: [ins_received_by_company, ins_received_by_month, ins_claim_status]
+      SELECT ISNULL(ic.Name, 'Not specified') AS InsuranceCompany, COUNT(DISTINCT pi.PatientId) AS InsuredPatients
+      FROM PatientInsurance pi
+      LEFT JOIN InsuranceCompany ic ON ic.Id = pi.InsuranceCompanyId
+      WHERE pi.Active = 1
+      GROUP BY ISNULL(ic.Name, 'Not specified')
+      ORDER BY InsuredPatients DESC
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [InsuredPatients]}
+    followups: [ins_patients_by_payment_mode, ins_billed_by_company]
 
-  - id: ins_received_by_company
-    scope: claims
+  - id: ins_patients_by_payment_mode
+    scope: billing
     questions:
-      - "amount received by insurer {period}"
-      - "remittance received per insurer {period}"
-      - "which insurers paid the most {period}"
+    - "insured vs self paying patients {period}"
+    - "patients by payment mode {period}"
+    - "how many patients paid by insurance vs cash {period}"
     sql: |
-      SELECT ISNULL(r.company_name, 'Not specified') AS InsuranceCompany,
-             SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
-             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED,
-             COUNT(DISTINCT r.claim_id) AS ClaimsRemitted
-      FROM vw_Ins_Remittance r
-      WHERE r.dt >= {date_from} AND r.dt < {date_to}
-      GROUP BY ISNULL(r.company_name, 'Not specified')
-      ORDER BY ReceivedAED DESC
-    defaults: {period: "this month"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [ReceivedAED]}
-    followups: [ins_collection_rate_by_company, ins_days_to_remittance_by_company, ins_denied_by_company]
+      SELECT ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified') AS PaymentMode,
+             COUNT(DISTINCT sb.PatientId) AS Patients
+      FROM ServiceBill sb
+      WHERE sb.Active = 1 AND sb.BillDate >= {date_from} AND sb.BillDate < {date_to}
+      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified')
+      ORDER BY Patients DESC
+    defaults: {period: this month}
+    chart: {type: donut, x: PaymentMode, y: [Patients]}
+    followups: [ins_billing_by_payment_mode, ins_insured_patients_by_company]
 
-  - id: ins_received_by_month
-    scope: claims
+  - id: ins_billed_by_company
+    scope: billing
     questions:
-      - "amount received by month {period}"
-      - "monthly remittance {period}"
-      - "insurance collections by month {period}"
+    - "insurance billed amount by insurer {period}"
+    - "billing per insurer {period}"
+    - "which insurers did we bill the most {period}"
     sql: |
-      SELECT FORMAT(r.dt, 'yyyy-MM') AS Month,
-             SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
-             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED
-      FROM vw_Ins_Remittance r
-      WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-      GROUP BY FORMAT(r.dt, 'yyyy-MM')
+      SELECT ISNULL(b.company_name, 'Not specified') AS InsuranceCompany, SUM(b.amount) AS BilledAmountAED,
+             COUNT(*) AS Bills
+      FROM vw_Ins_Bills b
+      WHERE b.dt >= {date_from} AND b.dt < {date_to}
+      GROUP BY ISNULL(b.company_name, 'Not specified')
+      ORDER BY BilledAmountAED DESC
+    defaults: {period: this month}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [BilledAmountAED]}
+    followups: [ins_billed_by_month, ins_top_services_payer_share]
+
+  - id: ins_billed_by_branch
+    scope: billing
+    branch_compare: true
+    questions:
+    - "insurance billed amount by branch {period}"
+    - "which branch billed insurers the most {period}"
+    - "compare branches by insurance billing {period}"
+    sql: |
+      SELECT ISNULL(b.branch_name, 'Not specified') AS Branch, SUM(b.amount) AS BilledAmountAED, COUNT(*) AS Bills
+      FROM vw_Ins_Bills b
+      WHERE b.dt >= {date_from} AND b.dt < {date_to}
+      GROUP BY ISNULL(b.branch_name, 'Not specified')
+      ORDER BY BilledAmountAED DESC
+    defaults: {period: this month}
+    chart: {type: bar, x: Branch, y: [BilledAmountAED]}
+    followups: [ins_billed_total]
+
+  # ── CLAIM SUBMISSIONS (section: submissions) — submission date; pending = as of today ───────────
+  - id: ins_claims_total
+    scope: submissions
+    questions:
+    - "how many claims were submitted {period}"
+    - "claims submitted {period}"
+    - "total claims {period}"
+    - "number of claims sent to insurers {period}"
+    - "claimed amount {period}"
+    sql: |
+      SELECT COUNT(DISTINCT s.claim_id) AS ClaimsSubmitted, SUM(s.amount) AS ClaimedAmountAED
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
+    insurer: s.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [ClaimsSubmitted, ClaimedAmountAED]}
+    followups: [ins_claims_by_company, ins_claims_by_month, ins_claims_vs_previous]
+
+  - id: ins_claims_by_month
+    scope: submissions
+    questions:
+    - "claims submitted by month {period}"
+    - "monthly claims {period}"
+    - "claims trend {period}"
+    - "claimed amount by month {period}"
+    sql: |
+      SELECT FORMAT(s.dt, 'yyyy-MM') AS Month, COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
+      GROUP BY FORMAT(s.dt, 'yyyy-MM')
       ORDER BY Month
-    insurer: r.company_id
-    defaults: {period: "this year"}
-    chart: {type: line, x: Month, y: [ReceivedAED, DeniedAED]}
-    followups: [ins_received_total, ins_billed_claimed_received_by_month]
+    insurer: s.company_id
+    defaults: {period: this year}
+    chart: {type: line, x: Month, y: [Claims]}
+    followups: [ins_claims_vs_previous, ins_claims_by_company]
 
-  - id: ins_collection_rate_by_company
-    scope: claims
+  - id: ins_claims_by_company
+    scope: submissions
     questions:
-      - "collection rate by insurer {period}"
-      - "which insurers pay the highest share of claims {period}"
+    - "claims submitted by insurer {period}"
+    - "claims per insurer {period}"
+    - "which insurers received the most claims {period}"
+    - "claimed amount by insurer {period}"
     sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.company_name) AS company,
-                 SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS received
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to}
-          GROUP BY r.claim_id
-      )
-      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS ClaimsRemitted,
-             SUM(c.received) AS ReceivedAED, SUM(ISNULL(s.amount, 0)) AS ClaimedAED,
-             CAST(100.0 * SUM(c.received) / NULLIF(SUM(ISNULL(s.amount, 0)), 0) AS DECIMAL(6, 1)) AS CollectionRatePct
-      FROM c
-      LEFT JOIN vw_Ins_Submissions s ON s.claim_id = c.claim_id
-      GROUP BY ISNULL(c.company, 'Not specified')
-      ORDER BY CollectionRatePct DESC
-    defaults: {period: "this year"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [CollectionRatePct]}
-    followups: [ins_denied_by_company, ins_days_to_remittance_by_company]
-
-  - id: ins_days_to_remittance_by_company
-    scope: claims
-    questions:
-      - "average days from submission to remittance by insurer {period}"
-      - "how long do insurers take to pay {period}"
-      - "remittance turnaround time by insurer {period}"
-    sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.company_name) AS company, MIN(r.dt) AS remitted_on
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to}
-          GROUP BY r.claim_id
-      )
-      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS Claims,
-             CAST(AVG(CAST(DATEDIFF(day, s.dt, c.remitted_on) AS DECIMAL(10, 1))) AS DECIMAL(10, 1)) AS AvgDaysToRemittance
-      FROM c
-      JOIN vw_Ins_Submissions s ON s.claim_id = c.claim_id
-      GROUP BY ISNULL(c.company, 'Not specified')
-      ORDER BY AvgDaysToRemittance DESC
-    defaults: {period: "this year"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgDaysToRemittance]}
-    followups: [ins_days_to_settlement_by_company, ins_pending_ageing]
-
-  - id: ins_days_to_settlement_by_company
-    scope: claims
-    questions:
-      - "average days from remittance to settlement by insurer {period}"
-      - "settlement time by insurer {period}"
-    sql: |
-      SELECT ISNULL(r.company_name, 'Not specified') AS InsuranceCompany,
-             CAST(AVG(CAST(DATEDIFF(day, r.dt, r.settlement_date) AS DECIMAL(10, 1))) AS DECIMAL(10, 1)) AS AvgDaysToSettlement,
-             COUNT(DISTINCT r.claim_id) AS Claims
-      FROM vw_Ins_Remittance r
-      WHERE r.dt >= {date_from} AND r.dt < {date_to} AND r.settlement_date IS NOT NULL AND r.denied = 0
-      GROUP BY ISNULL(r.company_name, 'Not specified')
-      ORDER BY AvgDaysToSettlement DESC
-    defaults: {period: "this year"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgDaysToSettlement]}
-    followups: [ins_days_to_remittance_by_company]
-
-  # ── Claim outcomes (remittance date) ────────────────────────────────────────
-  - id: ins_claim_status
-    scope: [claims, denials]
-    questions:
-      - "claim status {period}"
-      - "accepted rejected and partially paid claims {period}"
-      - "claim outcomes {period}"
-      - " "
-      - "how many claims were rejected {period}"
-    sql: |
-      WITH c AS (
-          SELECT r.claim_id, COUNT(*) AS lines, SUM(r.denied) AS denied_lines
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-          GROUP BY r.claim_id
-      )
-      SELECT CASE WHEN denied_lines = 0 THEN 'Accepted'
-                  WHEN denied_lines = lines THEN 'Rejected'
-                  ELSE 'Partially paid' END AS ClaimStatus,
-             COUNT(*) AS Claims
-      FROM c
-      GROUP BY CASE WHEN denied_lines = 0 THEN 'Accepted'
-                    WHEN denied_lines = lines THEN 'Rejected'
-                    ELSE 'Partially paid' END
+      SELECT ISNULL(s.company_name, 'Not specified') AS InsuranceCompany,
+             COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to}
+      GROUP BY ISNULL(s.company_name, 'Not specified')
       ORDER BY Claims DESC
-    insurer: r.company_id
-    defaults: {period: "this month"}
-    chart: {type: donut, x: ClaimStatus, y: [Claims]}
-    followups: [ins_claim_status_by_month, ins_denial_rate, ins_first_pass_rate]
+    defaults: {period: this month}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [Claims]}
+    followups: [ins_avg_claim_by_company, ins_pending_by_company, ins_claims_per_doctor]
 
-  - id: ins_claim_status_by_month
-    scope: [claims, denials]
+  - id: ins_claims_per_doctor
+    scope: submissions
     questions:
-      - "accepted vs rejected claims by month {period}"
-      - "claim status by month {period}"
-      - "claim outcomes trend {period}"
+    - "top {top_n} doctors by claims {period}"
+    - "claims submitted per doctor {period}"
+    - "which doctors have the most claims {period}"
     sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.dt) AS remitted_on, COUNT(*) AS lines, SUM(r.denied) AS denied_lines
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-          GROUP BY r.claim_id
-      )
-      SELECT FORMAT(remitted_on, 'yyyy-MM') AS Month,
-             CASE WHEN denied_lines = 0 THEN 'Accepted'
-                  WHEN denied_lines = lines THEN 'Rejected'
-                  ELSE 'Partially paid' END AS ClaimStatus,
-             COUNT(*) AS Claims
-      FROM c
-      GROUP BY FORMAT(remitted_on, 'yyyy-MM'),
-               CASE WHEN denied_lines = 0 THEN 'Accepted'
-                    WHEN denied_lines = lines THEN 'Rejected'
-                    ELSE 'Partially paid' END
-      ORDER BY Month
-    insurer: r.company_id
-    defaults: {period: "this year"}
-    chart: {type: stacked_bar, x: Month, y: [Claims], series: ClaimStatus}
-    followups: [ins_claim_status, ins_denials_by_month]
+      SELECT TOP {top_n} ISNULL(s.doctor_name, 'Not specified') AS Doctor,
+             COUNT(DISTINCT s.claim_id) AS Claims, SUM(s.amount) AS ClaimedAmountAED
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
+      GROUP BY ISNULL(s.doctor_name, 'Not specified')
+      ORDER BY Claims DESC
+    insurer: s.company_id
+    defaults: {period: this month, top_n: 10}
+    chart: {type: horizontal_bar, x: Doctor, y: [Claims]}
+    followups: [ins_claimed_by_department, ins_claims_by_company]
 
-  - id: ins_first_pass_rate
-    scope: [claims, denials]
+  - id: ins_claimed_by_department
+    scope: submissions
     questions:
-      - "first pass acceptance rate {period}"
-      - "how many claims were accepted the first time {period}"
-      - "clean claim rate {period}"
+    - "claimed amount by department {period}"
+    - "claims by department {period}"
     sql: |
-      WITH c AS (
-          SELECT r.claim_id, SUM(r.denied) AS denied_lines
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-          GROUP BY r.claim_id
-      ),
-      rs AS (SELECT DISTINCT x.claim_id FROM vw_Ins_Resubmissions x)
-      SELECT COUNT(*) AS ClaimsRemitted,
-             SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END) AS FirstPassAccepted,
-             CAST(100.0 * SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END)
-                  / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS FirstPassRatePct
-      FROM c
-      LEFT JOIN rs ON rs.claim_id = c.claim_id
-    insurer: r.company_id
-    defaults: {period: "this month"}
-    chart: {type: stat, y: [FirstPassRatePct, FirstPassAccepted, ClaimsRemitted]}
-    followups: [ins_first_pass_by_company, ins_top_denial_reasons]
+      SELECT ISNULL(s.department, 'Not specified') AS Department,
+             SUM(s.amount) AS ClaimedAmountAED, COUNT(DISTINCT s.claim_id) AS Claims
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
+      GROUP BY ISNULL(s.department, 'Not specified')
+      ORDER BY ClaimedAmountAED DESC
+    insurer: s.company_id
+    defaults: {period: this month}
+    chart: {type: donut, x: Department, y: [ClaimedAmountAED]}
+    followups: [ins_claims_per_doctor, ins_claims_by_company]
 
-  - id: ins_first_pass_by_company
-    scope: [claims, denials]
+  - id: ins_claims_vs_previous
+    scope: submissions
     questions:
-      - "first pass acceptance rate by insurer {period}"
-      - "clean claim rate by insurer {period}"
+    - "claims {period} vs previous"
+    - "compare claims {period} with the previous period"
+    - "how did claims change {period}"
     sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.company_name) AS company, SUM(r.denied) AS denied_lines
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to}
-          GROUP BY r.claim_id
-      ),
-      rs AS (SELECT DISTINCT x.claim_id FROM vw_Ins_Resubmissions x)
-      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS ClaimsRemitted,
-             CAST(100.0 * SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END)
-                  / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS FirstPassRatePct
-      FROM c
-      LEFT JOIN rs ON rs.claim_id = c.claim_id
-      GROUP BY ISNULL(c.company, 'Not specified')
-      ORDER BY FirstPassRatePct DESC
-    defaults: {period: "this year"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [FirstPassRatePct]}
-    followups: [ins_denied_by_company]
+      SELECT COUNT(DISTINCT CASE WHEN s.dt >= {date_from} THEN s.claim_id END) AS CurrentPeriod,
+             COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END) AS PreviousPeriod,
+             CAST(100.0 * (COUNT(DISTINCT CASE WHEN s.dt >= {date_from} THEN s.claim_id END)
+                         - COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END))
+                  / NULLIF(COUNT(DISTINCT CASE WHEN s.dt < {prev_to} THEN s.claim_id END), 0)
+                  AS DECIMAL(6, 1)) AS ChangePct
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {prev_from} AND s.dt < {date_to} {insurer_filter}
+    insurer: s.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [CurrentPeriod, PreviousPeriod, ChangePct]}
+    followups: [ins_claims_by_month, ins_claims_by_company]
 
-  # ── Pending claims and ageing (as of today) ────────────────────────────────
+  - id: ins_avg_claim_by_company
+    scope: submissions
+    questions:
+    - "average claim value by insurer {period}"
+    - "average claimed amount per claim by insurer {period}"
+    sql: |
+      SELECT ISNULL(s.company_name, 'Not specified') AS InsuranceCompany,
+             CAST(AVG(s.amount) AS DECIMAL(12, 2)) AS AvgClaimAED, COUNT(DISTINCT s.claim_id) AS Claims
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to}
+      GROUP BY ISNULL(s.company_name, 'Not specified')
+      ORDER BY AvgClaimAED DESC
+    defaults: {period: this year}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgClaimAED]}
+    followups: [ins_claims_by_company, ins_pending_by_company]
+
   - id: ins_pending_by_company
-    scope: claims
+    scope: submissions
     questions:
-      - "pending claims by insurer"
-      - "outstanding claims per insurer"
-      - "which insurers have the most unpaid claims"
+    - pending claims by insurer
+    - outstanding claims per insurer
+    - which insurers have the most unpaid claims
     sql: |
       SELECT ISNULL(p.company_name, 'Not specified') AS InsuranceCompany,
              COUNT(*) AS PendingClaims, SUM(p.amount) AS PendingAED,
@@ -490,12 +332,12 @@ templates:
     followups: [ins_pending_ageing, ins_oldest_pending]
 
   - id: ins_pending_ageing
-    scope: claims
+    scope: submissions
     questions:
-      - "pending claims ageing"
-      - "ageing report"
-      - "how old are our pending claims"
-      - "outstanding claims by age"
+    - pending claims ageing
+    - ageing report
+    - how old are our pending claims
+    - outstanding claims by age
     sql: |
       SELECT p.ageing_bucket AS Ageing, COUNT(*) AS PendingClaims, SUM(p.amount) AS PendingAED
       FROM vw_Ins_PendingClaims p
@@ -507,11 +349,11 @@ templates:
     followups: [ins_pending_by_company, ins_oldest_pending]
 
   - id: ins_oldest_pending
-    scope: claims
+    scope: submissions
     questions:
-      - "oldest {top_n} pending claims"
-      - "list of oldest outstanding claims"
-      - "which claims have been waiting the longest"
+    - "oldest {top_n} pending claims"
+    - list of oldest outstanding claims
+    - which claims have been waiting the longest
     sql: |
       SELECT TOP {top_n} p.claim_id AS ClaimReference, ISNULL(p.company_name, 'Not specified') AS InsuranceCompany,
              p.submitted_on AS SubmittedOn, p.days_pending AS DaysPending, p.amount AS AmountAED,
@@ -524,169 +366,46 @@ templates:
     chart: {type: table}
     followups: [ins_pending_ageing, ins_pending_by_company]
 
-  # ── Patients and coverage ───────────────────────────────────────────────────
-  - id: ins_insured_patients_by_company
-    scope: claims
+  - id: ins_claims_by_branch
+    scope: submissions
+    branch_compare: true
     questions:
-      - "insured patients by insurer"
-      - "how many patients does each insurer cover"
-      - "active insurance policies by insurer"
+    - "claims submitted by branch {period}"
+    - "which branch submitted the most claims {period}"
+    - "branch wise claims {period}"
     sql: |
-      SELECT ISNULL(ic.Name, 'Not specified') AS InsuranceCompany, COUNT(DISTINCT pi.PatientId) AS InsuredPatients
-      FROM PatientInsurance pi
-      LEFT JOIN InsuranceCompany ic ON ic.Id = pi.InsuranceCompanyId
-      WHERE pi.Active = 1
-      GROUP BY ISNULL(ic.Name, 'Not specified')
-      ORDER BY InsuredPatients DESC
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [InsuredPatients]}
-    followups: [ins_patients_by_payment_mode]
+      SELECT ISNULL(s.branch_name, 'Not specified') AS Branch, COUNT(DISTINCT s.claim_id) AS Claims,
+             SUM(s.amount) AS ClaimedAmountAED
+      FROM vw_Ins_Submissions s
+      WHERE s.dt >= {date_from} AND s.dt < {date_to}
+      GROUP BY ISNULL(s.branch_name, 'Not specified')
+      ORDER BY Claims DESC
+    defaults: {period: this month}
+    chart: {type: bar, x: Branch, y: [Claims]}
+    followups: [ins_pending_ageing_by_branch, ins_claims_total]
 
-  - id: ins_patients_by_payment_mode
-    scope: claims
+  - id: ins_pending_ageing_by_branch
+    scope: submissions
+    branch_compare: true
     questions:
-      - "insured vs self paying patients {period}"
-      - "patients by payment mode {period}"
-      - "how many patients paid by insurance vs cash {period}"
+    - pending claims ageing by branch
+    - outstanding claims by branch
+    - compare branches by pending claims
     sql: |
-      SELECT ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified') AS PaymentMode,
-             COUNT(DISTINCT sb.PatientId) AS Patients
-      FROM ServiceBill sb
-      WHERE sb.Active = 1 AND sb.BillDate >= {date_from} AND sb.BillDate < {date_to}
-      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(sb.PaymentMode)), ''), 'Not specified')
-      ORDER BY Patients DESC
-    defaults: {period: "this month"}
-    chart: {type: donut, x: PaymentMode, y: [Patients]}
-    followups: [ins_billing_by_payment_mode, ins_insured_patients_by_company]
+      SELECT ISNULL(p.branch_name, 'Not specified') AS Branch, p.ageing_bucket AS Ageing,
+             SUM(p.amount) AS PendingAED, COUNT(*) AS PendingClaims
+      FROM vw_Ins_PendingClaims p
+      GROUP BY ISNULL(p.branch_name, 'Not specified'), p.ageing_bucket, p.ageing_order
+      ORDER BY Branch, p.ageing_order
+    chart: {type: stacked_bar, x: Branch, y: [PendingAED], series: Ageing}
+    followups: [ins_claims_by_branch, ins_pending_ageing]
 
-  # ── Denials (remittance date, latest record of each line) ──────────────────
-  - id: ins_denial_rate
-    scope: [denials, claims]
-    questions:
-      - "denial rate {period}"
-      - "what share of claims were denied {period}"
-      - "how many claims had denials {period}"
-      - "denied amount {period}"
-    sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.denied) AS any_denied,
-                 SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS denied_amount
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-          GROUP BY r.claim_id
-      )
-      SELECT CAST(100.0 * SUM(any_denied) / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS DenialRatePct,
-             SUM(any_denied) AS ClaimsWithDenials, COUNT(*) AS ClaimsRemitted, SUM(denied_amount) AS DeniedAED
-      FROM c
-    insurer: r.company_id
-    defaults: {period: "this month"}
-    chart: {type: stat, y: [DenialRatePct, ClaimsWithDenials, DeniedAED]}
-    followups: [ins_top_denial_reasons, ins_denied_by_company, ins_denials_by_month]
-
-  - id: ins_top_denial_reasons
-    scope: denials
-    questions:
-      - "top {top_n} denial reasons {period}"
-      - "most common denial reasons {period}"
-      - "why are claims denied {period}"
-      - "denials by reason {period}"
-    sql: |
-      SELECT TOP {top_n} ISNULL(MAX(r.denial_reason), 'Unknown reason') AS DenialReason, r.denial_code AS DenialCode,
-             COUNT(*) AS DeniedLines, COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
-      FROM vw_Ins_Remittance r
-      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-      GROUP BY r.denial_code
-      ORDER BY DeniedLines DESC
-    insurer: r.company_id
-    defaults: {period: "this month", top_n: 10}
-    chart: {type: horizontal_bar, x: DenialReason, y: [DeniedLines]}
-    followups: [ins_denials_by_clinician, ins_most_denied_services, ins_denied_by_company]
-
-  - id: ins_denied_by_company
-    scope: denials
-    questions:
-      - "denied amount by insurer {period}"
-      - "which insurers deny the most {period}"
-      - "denials by insurer {period}"
-      - "denial rate by insurer {period}"
-    sql: |
-      WITH c AS (
-          SELECT r.claim_id, MAX(r.company_name) AS company, MAX(r.denied) AS any_denied,
-                 SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS denied_amount
-          FROM vw_Ins_Remittance r
-          WHERE r.dt >= {date_from} AND r.dt < {date_to}
-          GROUP BY r.claim_id
-      )
-      SELECT ISNULL(company, 'Not specified') AS InsuranceCompany, SUM(denied_amount) AS DeniedAED,
-             SUM(any_denied) AS ClaimsWithDenials,
-             CAST(100.0 * SUM(any_denied) / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS DenialRatePct
-      FROM c
-      GROUP BY ISNULL(company, 'Not specified')
-      ORDER BY DeniedAED DESC
-    defaults: {period: "this month"}
-    chart: {type: horizontal_bar, x: InsuranceCompany, y: [DeniedAED]}
-    followups: [ins_top_denial_reasons, ins_first_pass_by_company]
-
-  - id: ins_denials_by_month
-    scope: denials
-    questions:
-      - "denials by month {period}"
-      - "denial trend {period}"
-      - "monthly denied amount {period}"
-    sql: |
-      SELECT FORMAT(r.dt, 'yyyy-MM') AS Month, COUNT(*) AS DeniedLines,
-             COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
-      FROM vw_Ins_Remittance r
-      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-      GROUP BY FORMAT(r.dt, 'yyyy-MM')
-      ORDER BY Month
-    insurer: r.company_id
-    defaults: {period: "this year"}
-    chart: {type: line, x: Month, y: [DeniedLines]}
-    followups: [ins_denial_rate, ins_top_denial_reasons]
-
-  - id: ins_denials_by_clinician
-    scope: denials
-    questions:
-      - "top {top_n} doctors with the most denials {period}"
-      - "denials by doctor {period}"
-      - "which clinicians get the most denials {period}"
-    sql: |
-      SELECT TOP {top_n} ISNULL(r.doctor_name, 'Unknown clinician') AS Doctor, COUNT(*) AS DeniedLines,
-             COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
-      FROM vw_Ins_Remittance r
-      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-      GROUP BY ISNULL(r.doctor_name, 'Unknown clinician')
-      ORDER BY DeniedLines DESC
-    insurer: r.company_id
-    defaults: {period: "this month", top_n: 10}
-    chart: {type: horizontal_bar, x: Doctor, y: [DeniedLines]}
-    followups: [ins_top_denial_reasons, ins_most_denied_services]
-
-  - id: ins_most_denied_services
-    scope: denials
-    questions:
-      - "top {top_n} most denied services {period}"
-      - "which services get denied the most {period}"
-      - "denials by service {period}"
-    sql: |
-      SELECT TOP {top_n} ISNULL(MAX(r.service_name), r.service_code) AS Service, r.service_code AS ServiceCode,
-             COUNT(*) AS DeniedLines, SUM(r.amount) AS DeniedAED
-      FROM vw_Ins_Remittance r
-      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
-      GROUP BY r.service_code
-      ORDER BY DeniedLines DESC
-    insurer: r.company_id
-    defaults: {period: "this month", top_n: 10}
-    chart: {type: horizontal_bar, x: Service, y: [DeniedLines]}
-    followups: [ins_top_denial_reasons, ins_denials_by_clinician]
-
-  # ── Resubmissions (resubmission date) ──────────────────────────────────────
+  # ── RESUBMISSIONS (section: resubmissions) — resubmission date ──────────────────────────────────
   - id: ins_resubmissions_by_month
-    scope: [denials, claims]
+    scope: resubmissions
     questions:
-      - "resubmitted claims by month {period}"
-      - "how many claims were resubmitted {period}"
-      - "resubmission trend {period}"
+    - "resubmitted claims by month {period}"
+    - "resubmission trend {period}"
     sql: |
       SELECT FORMAT(x.dt, 'yyyy-MM') AS Month, COUNT(DISTINCT x.claim_id) AS ResubmittedClaims,
              SUM(x.amount) AS ResubmittedAED
@@ -695,15 +414,15 @@ templates:
       GROUP BY FORMAT(x.dt, 'yyyy-MM')
       ORDER BY Month
     insurer: x.company_id
-    defaults: {period: "this year"}
+    defaults: {period: this year}
     chart: {type: line, x: Month, y: [ResubmittedClaims]}
     followups: [ins_resubmissions_by_company, ins_resubmission_outcome]
 
   - id: ins_resubmissions_by_company
-    scope: [denials, claims]
+    scope: resubmissions
     questions:
-      - "resubmitted claims by insurer {period}"
-      - "resubmissions per insurer {period}"
+    - "resubmitted claims by insurer {period}"
+    - "resubmissions per insurer {period}"
     sql: |
       SELECT ISNULL(x.company_name, 'Not specified') AS InsuranceCompany,
              COUNT(DISTINCT x.claim_id) AS ResubmittedClaims, SUM(x.amount) AS ResubmittedAED
@@ -711,16 +430,16 @@ templates:
       WHERE x.dt >= {date_from} AND x.dt < {date_to}
       GROUP BY ISNULL(x.company_name, 'Not specified')
       ORDER BY ResubmittedClaims DESC
-    defaults: {period: "this month"}
+    defaults: {period: this month}
     chart: {type: horizontal_bar, x: InsuranceCompany, y: [ResubmittedClaims]}
-    followups: [ins_resubmission_outcome, ins_denied_by_company]
+    followups: [ins_resubmission_outcome, ins_resubmissions_by_month]
 
   - id: ins_resubmission_outcome
-    scope: [denials, claims]
+    scope: [resubmissions, denials]
     questions:
-      - "resubmission success {period}"
-      - "were resubmitted claims paid {period}"
-      - "outcome of resubmitted claims {period}"
+    - "resubmission success {period}"
+    - "were resubmitted claims paid {period}"
+    - "outcome of resubmitted claims {period}"
     sql: |
       WITH rs AS (
           SELECT DISTINCT x.claim_id
@@ -746,36 +465,279 @@ templates:
                     ELSE 'Partially paid' END
       ORDER BY Claims DESC
     insurer: x.company_id
-    defaults: {period: "this year"}
+    defaults: {period: this year}
     chart: {type: donut, x: Outcome, y: [Claims]}
-    followups: [ins_top_denial_reasons, ins_resubmissions_by_month]
+    followups: [ins_resubmissions_by_company, ins_top_denial_reasons, ins_resubmissions_by_month]
 
-  # ── Branch comparison (Super Admins) ───────────────────────────────────────
-  - id: ins_claims_by_branch
-    scope: claims
+  - id: ins_resubmissions_total
+    scope: resubmissions
+    questions:
+    - "how many claims were resubmitted {period}"
+    - "resubmitted claims {period}"
+    - "total resubmissions {period}"
+    - "resubmitted amount {period}"
+    sql: |
+      SELECT COUNT(DISTINCT x.claim_id) AS ResubmittedClaims, COUNT(*) AS Resubmissions,
+             SUM(x.amount) AS ResubmittedAED
+      FROM vw_Ins_Resubmissions x
+      WHERE x.dt >= {date_from} AND x.dt < {date_to} {insurer_filter}
+    insurer: x.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [ResubmittedClaims, Resubmissions, ResubmittedAED]}
+    followups: [ins_resubmissions_by_month, ins_resubmissions_by_company, ins_resubmission_outcome]
+
+  - id: ins_resubmissions_by_branch
+    scope: resubmissions
     branch_compare: true
     questions:
-      - "claims submitted by branch {period}"
-      - "which branch submitted the most claims {period}"
-      - "branch wise claims {period}"
+    - "resubmitted claims by branch {period}"
+    - "which branch resubmits the most {period}"
+    - "compare branches by resubmissions {period}"
     sql: |
-      SELECT ISNULL(s.branch_name, 'Not specified') AS Branch, COUNT(DISTINCT s.claim_id) AS Claims,
-             SUM(s.amount) AS ClaimedAmountAED
-      FROM vw_Ins_Submissions s
-      WHERE s.dt >= {date_from} AND s.dt < {date_to}
-      GROUP BY ISNULL(s.branch_name, 'Not specified')
+      SELECT ISNULL(x.branch_name, 'Not specified') AS Branch, COUNT(DISTINCT x.claim_id) AS ResubmittedClaims,
+             SUM(x.amount) AS ResubmittedAED
+      FROM vw_Ins_Resubmissions x
+      WHERE x.dt >= {date_from} AND x.dt < {date_to}
+      GROUP BY ISNULL(x.branch_name, 'Not specified')
+      ORDER BY ResubmittedClaims DESC
+    defaults: {period: this month}
+    chart: {type: bar, x: Branch, y: [ResubmittedClaims]}
+    followups: [ins_resubmissions_total]
+
+  # ── REMITTANCE (section: remittance) — remittance date, latest record of each service line ──────
+  - id: ins_received_total
+    scope: remittance
+    questions:
+    - "how much did insurers pay us {period}"
+    - "amount received from insurers {period}"
+    - "total remittance received {period}"
+    - "insurance collections {period}"
+    sql: |
+      SELECT SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
+             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED,
+             COUNT(DISTINCT r.claim_id) AS ClaimsRemitted
+      FROM vw_Ins_Remittance r
+      WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+    insurer: r.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [ReceivedAED, DeniedAED, ClaimsRemitted]}
+    followups: [ins_received_by_company, ins_received_by_month, ins_claim_status]
+
+  - id: ins_received_by_company
+    scope: remittance
+    questions:
+    - "amount received by insurer {period}"
+    - "remittance received per insurer {period}"
+    - "which insurers paid the most {period}"
+    sql: |
+      SELECT ISNULL(r.company_name, 'Not specified') AS InsuranceCompany,
+             SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
+             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED,
+             COUNT(DISTINCT r.claim_id) AS ClaimsRemitted
+      FROM vw_Ins_Remittance r
+      WHERE r.dt >= {date_from} AND r.dt < {date_to}
+      GROUP BY ISNULL(r.company_name, 'Not specified')
+      ORDER BY ReceivedAED DESC
+    defaults: {period: this month}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [ReceivedAED]}
+    followups: [ins_collection_rate_by_company, ins_days_to_remittance_by_company, ins_first_pass_by_company]
+
+  - id: ins_received_by_month
+    scope: remittance
+    questions:
+    - "amount received by month {period}"
+    - "monthly remittance {period}"
+    - "insurance collections by month {period}"
+    sql: |
+      SELECT FORMAT(r.dt, 'yyyy-MM') AS Month,
+             SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
+             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+      GROUP BY FORMAT(r.dt, 'yyyy-MM')
+      ORDER BY Month
+    insurer: r.company_id
+    defaults: {period: this year}
+    chart: {type: line, x: Month, y: [ReceivedAED, DeniedAED]}
+    followups: [ins_received_total, ins_billed_claimed_received_by_month]
+
+  - id: ins_collection_rate_by_company
+    scope: remittance
+    questions:
+    - "collection rate by insurer {period}"
+    - "which insurers pay the highest share of claims {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.company_name) AS company,
+                 SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS received
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to}
+          GROUP BY r.claim_id
+      )
+      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS ClaimsRemitted,
+             SUM(c.received) AS ReceivedAED, SUM(ISNULL(s.amount, 0)) AS ClaimedAED,
+             CAST(100.0 * SUM(c.received) / NULLIF(SUM(ISNULL(s.amount, 0)), 0) AS DECIMAL(6, 1)) AS CollectionRatePct
+      FROM c
+      LEFT JOIN vw_Ins_Submissions s ON s.claim_id = c.claim_id
+      GROUP BY ISNULL(c.company, 'Not specified')
+      ORDER BY CollectionRatePct DESC
+    defaults: {period: this year}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [CollectionRatePct]}
+    followups: [ins_days_to_remittance_by_company, ins_received_by_company]
+
+  - id: ins_days_to_remittance_by_company
+    scope: remittance
+    questions:
+    - "average days from submission to remittance by insurer {period}"
+    - "how long do insurers take to pay {period}"
+    - "remittance turnaround time by insurer {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.company_name) AS company, MIN(r.dt) AS remitted_on
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to}
+          GROUP BY r.claim_id
+      )
+      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS Claims,
+             CAST(AVG(CAST(DATEDIFF(day, s.dt, c.remitted_on) AS DECIMAL(10, 1))) AS DECIMAL(10, 1)) AS AvgDaysToRemittance
+      FROM c
+      JOIN vw_Ins_Submissions s ON s.claim_id = c.claim_id
+      GROUP BY ISNULL(c.company, 'Not specified')
+      ORDER BY AvgDaysToRemittance DESC
+    defaults: {period: this year}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgDaysToRemittance]}
+    followups: [ins_days_to_settlement_by_company, ins_received_by_company]
+
+  - id: ins_days_to_settlement_by_company
+    scope: remittance
+    questions:
+    - "average days from remittance to settlement by insurer {period}"
+    - "settlement time by insurer {period}"
+    sql: |
+      SELECT ISNULL(r.company_name, 'Not specified') AS InsuranceCompany,
+             CAST(AVG(CAST(DATEDIFF(day, r.dt, r.settlement_date) AS DECIMAL(10, 1))) AS DECIMAL(10, 1)) AS AvgDaysToSettlement,
+             COUNT(DISTINCT r.claim_id) AS Claims
+      FROM vw_Ins_Remittance r
+      WHERE r.dt >= {date_from} AND r.dt < {date_to} AND r.settlement_date IS NOT NULL AND r.denied = 0
+      GROUP BY ISNULL(r.company_name, 'Not specified')
+      ORDER BY AvgDaysToSettlement DESC
+    defaults: {period: this year}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [AvgDaysToSettlement]}
+    followups: [ins_days_to_remittance_by_company, ins_received_by_company]
+
+  - id: ins_claim_status
+    scope: [remittance, denials]
+    questions:
+    - "claim status {period}"
+    - "accepted rejected and partially paid claims {period}"
+    - "claim outcomes {period}"
+    - "how many claims were rejected {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, COUNT(*) AS lines, SUM(r.denied) AS denied_lines
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+          GROUP BY r.claim_id
+      )
+      SELECT CASE WHEN denied_lines = 0 THEN 'Accepted'
+                  WHEN denied_lines = lines THEN 'Rejected'
+                  ELSE 'Partially paid' END AS ClaimStatus,
+             COUNT(*) AS Claims
+      FROM c
+      GROUP BY CASE WHEN denied_lines = 0 THEN 'Accepted'
+                    WHEN denied_lines = lines THEN 'Rejected'
+                    ELSE 'Partially paid' END
       ORDER BY Claims DESC
-    defaults: {period: "this month"}
-    chart: {type: bar, x: Branch, y: [Claims]}
-    followups: [ins_received_by_branch_month, ins_denial_rate_by_branch]
+    insurer: r.company_id
+    defaults: {period: this month}
+    chart: {type: donut, x: ClaimStatus, y: [Claims]}
+    followups: [ins_claim_status_by_month, ins_first_pass_rate, ins_denial_rate]
+
+  - id: ins_claim_status_by_month
+    scope: [remittance, denials]
+    questions:
+    - "accepted vs rejected claims by month {period}"
+    - "claim status by month {period}"
+    - "claim outcomes trend {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.dt) AS remitted_on, COUNT(*) AS lines, SUM(r.denied) AS denied_lines
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+          GROUP BY r.claim_id
+      )
+      SELECT FORMAT(remitted_on, 'yyyy-MM') AS Month,
+             CASE WHEN denied_lines = 0 THEN 'Accepted'
+                  WHEN denied_lines = lines THEN 'Rejected'
+                  ELSE 'Partially paid' END AS ClaimStatus,
+             COUNT(*) AS Claims
+      FROM c
+      GROUP BY FORMAT(remitted_on, 'yyyy-MM'),
+               CASE WHEN denied_lines = 0 THEN 'Accepted'
+                    WHEN denied_lines = lines THEN 'Rejected'
+                    ELSE 'Partially paid' END
+      ORDER BY Month
+    insurer: r.company_id
+    defaults: {period: this year}
+    chart: {type: stacked_bar, x: Month, y: [Claims], series: ClaimStatus}
+    followups: [ins_claim_status, ins_received_by_month, ins_denials_by_month]
+
+  - id: ins_first_pass_rate
+    scope: [remittance, denials]
+    questions:
+    - "first pass acceptance rate {period}"
+    - "how many claims were accepted the first time {period}"
+    - "clean claim rate {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, SUM(r.denied) AS denied_lines
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+          GROUP BY r.claim_id
+      ),
+      rs AS (SELECT DISTINCT x.claim_id FROM vw_Ins_Resubmissions x)
+      SELECT COUNT(*) AS ClaimsRemitted,
+             SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END) AS FirstPassAccepted,
+             CAST(100.0 * SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END)
+                  / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS FirstPassRatePct
+      FROM c
+      LEFT JOIN rs ON rs.claim_id = c.claim_id
+    insurer: r.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [FirstPassRatePct, FirstPassAccepted, ClaimsRemitted]}
+    followups: [ins_first_pass_by_company, ins_claim_status, ins_top_denial_reasons]
+
+  - id: ins_first_pass_by_company
+    scope: [remittance, denials]
+    questions:
+    - "first pass acceptance rate by insurer {period}"
+    - "clean claim rate by insurer {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.company_name) AS company, SUM(r.denied) AS denied_lines
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to}
+          GROUP BY r.claim_id
+      ),
+      rs AS (SELECT DISTINCT x.claim_id FROM vw_Ins_Resubmissions x)
+      SELECT ISNULL(c.company, 'Not specified') AS InsuranceCompany, COUNT(*) AS ClaimsRemitted,
+             CAST(100.0 * SUM(CASE WHEN c.denied_lines = 0 AND rs.claim_id IS NULL THEN 1 ELSE 0 END)
+                  / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS FirstPassRatePct
+      FROM c
+      LEFT JOIN rs ON rs.claim_id = c.claim_id
+      GROUP BY ISNULL(c.company, 'Not specified')
+      ORDER BY FirstPassRatePct DESC
+    defaults: {period: this year}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [FirstPassRatePct]}
+    followups: [ins_first_pass_rate, ins_collection_rate_by_company, ins_denied_by_company]
 
   - id: ins_received_by_branch_month
-    scope: claims
+    scope: remittance
     branch_compare: true
     questions:
-      - "amount received by branch by month {period}"
-      - "monthly remittance by branch {period}"
-      - "compare branches by amount received {period}"
+    - "amount received by branch by month {period}"
+    - "monthly remittance by branch {period}"
+    - "compare branches by amount received {period}"
     sql: |
       SELECT FORMAT(r.dt, 'yyyy-MM') AS Month, ISNULL(r.branch_name, 'Not specified') AS Branch,
              SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED
@@ -783,17 +745,158 @@ templates:
       WHERE r.dt >= {date_from} AND r.dt < {date_to}
       GROUP BY FORMAT(r.dt, 'yyyy-MM'), ISNULL(r.branch_name, 'Not specified')
       ORDER BY Month, Branch
-    defaults: {period: "this year"}
+    defaults: {period: this year}
     chart: {type: line, x: Month, y: [ReceivedAED], series: Branch}
-    followups: [ins_claims_by_branch, ins_pending_ageing_by_branch]
+    followups: [ins_received_by_branch, ins_received_by_month]
 
-  - id: ins_denial_rate_by_branch
-    scope: [denials, claims]
+  - id: ins_received_by_branch
+    scope: remittance
     branch_compare: true
     questions:
-      - "denial rate by branch {period}"
-      - "which branch has the most denials {period}"
-      - "compare branches by denials {period}"
+    - "amount received by branch {period}"
+    - "which branch received the most from insurers {period}"
+    - "compare branches by remittance {period}"
+    sql: |
+      SELECT ISNULL(r.branch_name, 'Not specified') AS Branch,
+             SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS ReceivedAED,
+             SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.dt >= {date_from} AND r.dt < {date_to}
+      GROUP BY ISNULL(r.branch_name, 'Not specified')
+      ORDER BY ReceivedAED DESC
+    defaults: {period: this month}
+    chart: {type: grouped_bar, x: Branch, y: [ReceivedAED, DeniedAED]}
+    followups: [ins_received_by_branch_month, ins_received_total]
+
+  # ── DENIALS (section: denials) — remittance date, latest record of each service line ────────────
+  - id: ins_denial_rate
+    scope: denials
+    questions:
+    - "denial rate {period}"
+    - "what share of claims were denied {period}"
+    - "how many claims had denials {period}"
+    - "denied amount {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.denied) AS any_denied,
+                 SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS denied_amount
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+          GROUP BY r.claim_id
+      )
+      SELECT CAST(100.0 * SUM(any_denied) / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS DenialRatePct,
+             SUM(any_denied) AS ClaimsWithDenials, COUNT(*) AS ClaimsRemitted, SUM(denied_amount) AS DeniedAED
+      FROM c
+    insurer: r.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [DenialRatePct, ClaimsWithDenials, DeniedAED]}
+    followups: [ins_top_denial_reasons, ins_denied_by_company, ins_denials_by_month]
+
+  - id: ins_top_denial_reasons
+    scope: denials
+    questions:
+    - "top {top_n} denial reasons {period}"
+    - "most common denial reasons {period}"
+    - "why are claims denied {period}"
+    - "denials by reason {period}"
+    sql: |
+      SELECT TOP {top_n} ISNULL(MAX(r.denial_reason), 'Unknown reason') AS DenialReason, r.denial_code AS DenialCode,
+             COUNT(*) AS DeniedLines, COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+      GROUP BY r.denial_code
+      ORDER BY DeniedLines DESC
+    insurer: r.company_id
+    defaults: {period: this month, top_n: 10}
+    chart: {type: horizontal_bar, x: DenialReason, y: [DeniedLines]}
+    followups: [ins_denials_by_clinician, ins_most_denied_services, ins_denied_by_company]
+
+  - id: ins_denied_by_company
+    scope: denials
+    questions:
+    - "denied amount by insurer {period}"
+    - "which insurers deny the most {period}"
+    - "denials by insurer {period}"
+    - "denial rate by insurer {period}"
+    sql: |
+      WITH c AS (
+          SELECT r.claim_id, MAX(r.company_name) AS company, MAX(r.denied) AS any_denied,
+                 SUM(CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END) AS denied_amount
+          FROM vw_Ins_Remittance r
+          WHERE r.dt >= {date_from} AND r.dt < {date_to}
+          GROUP BY r.claim_id
+      )
+      SELECT ISNULL(company, 'Not specified') AS InsuranceCompany, SUM(denied_amount) AS DeniedAED,
+             SUM(any_denied) AS ClaimsWithDenials,
+             CAST(100.0 * SUM(any_denied) / NULLIF(COUNT(*), 0) AS DECIMAL(5, 1)) AS DenialRatePct
+      FROM c
+      GROUP BY ISNULL(company, 'Not specified')
+      ORDER BY DeniedAED DESC
+    defaults: {period: this month}
+    chart: {type: horizontal_bar, x: InsuranceCompany, y: [DeniedAED]}
+    followups: [ins_top_denial_reasons, ins_denial_rate]
+
+  - id: ins_denials_by_month
+    scope: denials
+    questions:
+    - "denials by month {period}"
+    - "denial trend {period}"
+    - "monthly denied amount {period}"
+    sql: |
+      SELECT FORMAT(r.dt, 'yyyy-MM') AS Month, COUNT(*) AS DeniedLines,
+             COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+      GROUP BY FORMAT(r.dt, 'yyyy-MM')
+      ORDER BY Month
+    insurer: r.company_id
+    defaults: {period: this year}
+    chart: {type: line, x: Month, y: [DeniedLines]}
+    followups: [ins_denial_rate, ins_top_denial_reasons]
+
+  - id: ins_denials_by_clinician
+    scope: denials
+    questions:
+    - "top {top_n} doctors with the most denials {period}"
+    - "denials by doctor {period}"
+    - "which clinicians get the most denials {period}"
+    sql: |
+      SELECT TOP {top_n} ISNULL(r.doctor_name, 'Unknown clinician') AS Doctor, COUNT(*) AS DeniedLines,
+             COUNT(DISTINCT r.claim_id) AS Claims, SUM(r.amount) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+      GROUP BY ISNULL(r.doctor_name, 'Unknown clinician')
+      ORDER BY DeniedLines DESC
+    insurer: r.company_id
+    defaults: {period: this month, top_n: 10}
+    chart: {type: horizontal_bar, x: Doctor, y: [DeniedLines]}
+    followups: [ins_top_denial_reasons, ins_most_denied_services]
+
+  - id: ins_most_denied_services
+    scope: denials
+    questions:
+    - "top {top_n} most denied services {period}"
+    - "which services get denied the most {period}"
+    - "denials by service {period}"
+    sql: |
+      SELECT TOP {top_n} ISNULL(MAX(r.service_name), r.service_code) AS Service, r.service_code AS ServiceCode,
+             COUNT(*) AS DeniedLines, SUM(r.amount) AS DeniedAED
+      FROM vw_Ins_Remittance r
+      WHERE r.denied = 1 AND r.dt >= {date_from} AND r.dt < {date_to} {insurer_filter}
+      GROUP BY r.service_code
+      ORDER BY DeniedLines DESC
+    insurer: r.company_id
+    defaults: {period: this month, top_n: 10}
+    chart: {type: horizontal_bar, x: Service, y: [DeniedLines]}
+    followups: [ins_top_denial_reasons, ins_denials_by_clinician]
+
+  - id: ins_denial_rate_by_branch
+    scope: denials
+    branch_compare: true
+    questions:
+    - "denial rate by branch {period}"
+    - "which branch has the most denials {period}"
+    - "compare branches by denials {period}"
     sql: |
       WITH c AS (
           SELECT r.claim_id, MAX(r.branch_name) AS branch, MAX(r.denied) AS any_denied,
@@ -808,22 +911,6 @@ templates:
       FROM c
       GROUP BY ISNULL(branch, 'Not specified')
       ORDER BY DenialRatePct DESC
-    defaults: {period: "this month"}
+    defaults: {period: this month}
     chart: {type: bar, x: Branch, y: [DenialRatePct]}
-    followups: [ins_claims_by_branch]
-
-  - id: ins_pending_ageing_by_branch
-    scope: claims
-    branch_compare: true
-    questions:
-      - "pending claims ageing by branch"
-      - "outstanding claims by branch"
-      - "compare branches by pending claims"
-    sql: |
-      SELECT ISNULL(p.branch_name, 'Not specified') AS Branch, p.ageing_bucket AS Ageing,
-             SUM(p.amount) AS PendingAED, COUNT(*) AS PendingClaims
-      FROM vw_Ins_PendingClaims p
-      GROUP BY ISNULL(p.branch_name, 'Not specified'), p.ageing_bucket, p.ageing_order
-      ORDER BY Branch, p.ageing_order
-    chart: {type: stacked_bar, x: Branch, y: [PendingAED], series: Ageing}
-    followups: [ins_claims_by_branch]
+    followups: [ins_denial_rate, ins_top_denial_reasons]
