@@ -14,39 +14,39 @@ columns:
 - name: PatientShare
   type: decimal
   IS_NULLABLE: 'YES'
-  description: this is the total gross amount for the service bill. Column GrossAmount
+  description: this is the patient share amount in AED for the service bill. Column PatientShare
 - name: PayerShare
   type: decimal
   IS_NULLABLE: 'YES'
-  description: this is the discount percentage for the service bill. Column DiscountPercentage
+  description: this is the payer share amount in AED for the service bill which represents the portion covered by the insurance or payer. Column PayerShare
 - name: Rate
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the tax percentage for the service bill. Column TaxPercentage
+  description: this is the total rate in AED of the service mentioned in the service bill which is patient share plus payer share. Column Rate
 - name: DiscountPercentage
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the cess percentage for the service bill. Column CessPercentage
+  description: This is the percentage of discount applied to the particular service mentioned in the service bill . Column CessPercentage
 - name: Quantity
   type: int
   IS_NULLABLE: 'YES'
-  description: This is the round-off amount for the service bill. Column RoundOff
+  description: This is the quantity of the service mentioned in the service bill. Column Quantity
 - name: Expense
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the net amount for the service bill. Column NetAmount
+  description: This is the expense amount for the service mentioned in the service bill. Column Expense
 - name: VAT_Amount
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the payment mode for the service bill. Column PaymentMode
+  description: This is the VAT amount for the service mentioned in the service bill. Column VAT_Amount
 - name: IndividualDiscount
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the discount amount for the service bill. Column DiscountAmount
+  description: This is the Individual discount amount for the service bill if at all its provided. Column DiscountAmount
 - name: ServicePrescriptionId
   type: decimal
   IS_NULLABLE: 'YES'
-  description: This is the referral discount percentage for the service bill. Column ReferralDiscountPercentage
+  description: This is the service prescription id for the service bill details. this value comes from the ServicePrescription table. This links the service bill details to a specific service prescription. Column ServicePrescriptionId
 - name: Active
   type: int
   IS_NULLABLE: 'YES'
@@ -62,6 +62,5 @@ columns:
 
 branch_column: BranchId             
 
-branch_linked: "Id IN (SELECT PatientId FROM dbo.Appointment WHERE BranchId IN ({branch_ids}))"
 
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

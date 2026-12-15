@@ -26,6 +26,9 @@ tables:
   - name: InsuranceCompany
     description: "Stores insurance company details including name, code, and TPS identifier."
 
+  - name : PatientInsurance
+    description: "Stores patient insurance details including patient id, insurance company id, payer share details, and TPS identifier."  
+
   - name: EClaim_Submission
     description: "Stores insurance claim submission details, including service bill reference, claim ID, transaction date, active status, and TPS identifier."
   

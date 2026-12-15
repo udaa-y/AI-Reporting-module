@@ -28,10 +28,10 @@ columns:
   IS_NULLABLE: 'YES'
   description: This is the internal identifier for the claim submission. Column TPS_Id
 - name: BranchId
-  type: int
+  type: int 
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)  
 
 branch_column: BranchId             
-branch_linked: "Id IN (SELECT Appointment FROM dbo.Complaints WHERE BranchId IN ({branch_ids}))"
+
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.
