@@ -52,6 +52,19 @@ settings = get_settings()
 _answered_by = Counter()        # library / suggestions / llm — shown in /diagnostics
 
 
+def _load_insurers():
+    """Insurance company names for "…for Daman" questions (cached by the library for 10 minutes)."""
+    from sqlalchemy import text
+
+    from app.db.sqlserver import get_db_session
+    with get_db_session() as session:
+        return [(r[0], r[1]) for r in session.execute(
+            text("SELECT Id, Name FROM dbo.InsuranceCompany WHERE Name IS NOT NULL AND LTRIM(RTRIM(Name)) <> ''"))]
+
+
+get_library().set_insurer_source(_load_insurers)
+
+
 class AskRequest(BaseModel):
     scope: str
     question: str = Field(..., min_length=3, max_length=1000)
@@ -203,6 +216,19 @@ def _compare_chart(spec: Optional[dict]) -> Optional[dict]:
     return None
 
 
+def _comparable(match: Match) -> bool:
+    """Can this template be turned into a per-branch comparison? (CTE/UNION queries cannot.)"""
+    from app.assistant.library import render_sql
+    from app.utils.sql_safety import add_branch_dimension
+    if match.template.branch_compare:
+        return True
+    try:
+        add_branch_dimension(render_sql(match.template, match.params), _branch_rules())
+        return True
+    except Exception:
+        return False
+
+
 def _answer_from_template(match: Match, scope, branch_ids: Optional[List[int]], compare: bool,
                           show_detail: bool) -> tuple:
     """Run a library template's SQL — no LLM. Same safety checks as LLM SQL."""
@@ -240,13 +266,15 @@ def _answer_from_template(match: Match, scope, branch_ids: Optional[List[int]], 
         chart = _compare_chart(chart)
     chart = validate_chart(chart, columns, rows) if chart else None
     period = match.params.get("period")
+    insurer = match.params.get("insurer")
+    label = " · ".join(x for x in (period.label if period else None, insurer[1] if insurer else None) if x)
     return quick_summary(columns, rows), {
         "status": "success",
         "source": "library",
         "template_id": t.id,
         "scope": scope.key,
         "question": match.question_text(),
-        "period_label": period.label if period else None,
+        "period_label": label or None,
         "sql": run_sql,
         "base_sql": base_sql,
         "columns": columns,
@@ -325,9 +353,15 @@ def ask(req: AskRequest, user: CurrentUser = Depends(require_user)):
             t = library.get(req.template_id)
             if t and (not t.branch_compare or can_compare) and ("*" in t.scopes or scope.key in t.scopes):
                 params, _ = library._params(t, parse_period(question), parse_top_n(question), dt.date.today())
-                match = Match(t, t.questions[0] if t.questions else question, params or {}, True, 1.0)
+                params = params or {}
+                named = library.find_insurer(question)
+                if named and t.insurer:
+                    params["insurer"] = named[0]
+                match = Match(t, t.questions[0] if t.questions else question, params, True, 1.0)
         elif not req.force_llm:
             match, suggestions = library.match(question, scope.key, can_compare)
+            if match and compare and not _comparable(match):
+                match = None        # multi-step query: cannot be split per branch automatically → AI
 
         if match:
             content, payload = _answer_from_template(match, scope, branch_ids, compare, user.is_admin)
@@ -363,7 +397,8 @@ def ask(req: AskRequest, user: CurrentUser = Depends(require_user)):
     if payload.get("status") == "success":
         period = (match and match.params.get("period")) or (parse_period(question) or (None,))[0]
         payload["related"] = library.related(question, scope.key, can_compare,
-                                             exclude=payload.get("template_id"), period=period)
+                                             exclude=payload.get("template_id"), period=period,
+                                             insurer=match.params.get("insurer") if match else None)
     reply = store.add_message(conv["id"], "assistant", content, payload)
     return {"conversation": {**conv, "scope": scope.key}, "messages": [user_msg, reply],
             "usage": store.ai_usage(user.id)}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, Building2, CalendarCheck, Check, ChevronLeft, ClipboardList, GitCompare, History,
   MessageSquare, MessageSquarePlus, Pill, Sparkles, Stethoscope, Trash2, Users, X, Gauge, Activity,
+  Maximize2, Minimize2, Receipt, ShieldAlert,
 } from "lucide-react";
 
 import { useAuth } from "../auth/AuthContext.jsx";
@@ -21,7 +22,20 @@ function timeAgo(iso) {
 }
 
 // Icon names used by sections in app/assistant/scopes.py — add new ones here.
-const SCOPE_ICONS = { CalendarCheck, Stethoscope, Pill, Users, Building2, ClipboardList, MessageSquare, Activity };
+const SCOPE_ICONS = {
+  CalendarCheck, Stethoscope, Pill, Users, Building2, ClipboardList, MessageSquare, Activity, Receipt, ShieldAlert,
+};
+
+const WIDE_KEY = "askai.wide";
+
+/** Results that read better in the wide window: many bars or rows, several series, or many columns. */
+function isLargeAnswer(p) {
+  if (!p || p.status !== "success" || !p.row_count) return false;
+  const chart = p.insights?.chart || p.chart;
+  if (!chart || chart.type === "table") return (p.columns?.length ?? 0) > 4 || p.row_count > 8;
+  if (chart.type === "stat" || chart.type === "donut") return false;
+  return p.row_count > 8 || Boolean(chart.series) || chart.type === "grouped_bar" || (chart.y?.length ?? 1) > 1;
+}
 
 function ScopeIcon({ name, size = 14 }) {
   const Icon = SCOPE_ICONS[name] || MessageSquare;
@@ -136,6 +150,24 @@ export default function AskAI() {
   const listRef = useRef(null);
   const inputRef = useRef(null);
 
+  // Wide window: toggled by the header button (remembered), or opened automatically for a
+  // large chart/table — unless the user made it smaller in this chat.
+  const [wide, setWide] = useState(() => {
+    try { return localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; }
+  });
+  const keptSmall = useRef(false);
+  const toggleWide = () => {
+    const next = !wide;
+    keptSmall.current = !next;
+    setWide(next);
+    try { localStorage.setItem(WIDE_KEY, next ? "1" : "0"); } catch { /* storage unavailable */ }
+  };
+  const lastPayload = chat.messages[chat.messages.length - 1]?.payload;
+  useEffect(() => {
+    if (!wide && !keptSmall.current && isLargeAnswer(lastPayload)) setWide(true);
+  }, [lastPayload]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { keptSmall.current = false; }, [chat.conversation?.id]);
+
   // Ctrl/⌘ + K toggles, Esc closes.
   useEffect(() => {
     const onKey = (e) => {
@@ -189,7 +221,7 @@ export default function AskAI() {
         <span>Ask AI</span>
       </button>
 
-      <aside className={`askai${open ? " is-open" : ""}`} aria-hidden={!open} aria-label="Ask AI">
+      <aside className={`askai${open ? " is-open" : ""}${wide ? " is-wide" : ""}`} aria-hidden={!open} aria-label="Ask AI">
         <header className="askai__header">
           {view === "history" ? (
             <button type="button" className="askai__icon-btn" onClick={() => setView("chat")} aria-label="Back to chat">
@@ -212,6 +244,10 @@ export default function AskAI() {
               </button>
             </>
           )}
+          <button type="button" className="askai__icon-btn askai__resize" onClick={toggleWide}
+                  title={wide ? "Smaller window" : "Wider window"} aria-pressed={wide}>
+            {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
           <button type="button" className="askai__icon-btn" onClick={() => setOpen(false)} title="Close (Esc)">
             <X size={18} />
           </button>

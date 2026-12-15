@@ -295,9 +295,9 @@ function buildOption(spec, rows) {
 function chartHeight(spec, rows) {
   if (spec.type === "horizontal_bar") {
     const n = Math.min(new Set(rows.map((r) => xValue(r, spec))).size, spec.limit || 12);
-    return Math.max(140, n * 26 + 24);
+    return Math.max(150, n * 30 + 30);
   }
-  return spec.type === "donut" ? 210 : spec.type === "grouped_bar" || spec.series ? 240 : 220;
+  return spec.type === "donut" ? 230 : spec.type === "grouped_bar" || spec.series ? 300 : 260;
 }
 
 export default function AnswerChart({ spec, rows }) {

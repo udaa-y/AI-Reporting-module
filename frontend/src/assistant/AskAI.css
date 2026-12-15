@@ -47,7 +47,14 @@
   transform: translateY(16px) scale(0.98);
   transform-origin: bottom right;
   pointer-events: none;
-  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+              width 0.28s ease, height 0.28s ease;
+}
+
+/* Wide window for big charts and tables (header button, or automatic) */
+.askai.is-wide {
+  width: min(1000px, calc(100vw - 48px));
+  height: calc(100vh - 48px);
 }
 
 .askai.is-open {
@@ -57,12 +64,14 @@
 }
 
 @media (max-width: 560px) {
-  .askai {
+  .askai,
+  .askai.is-wide {
     inset: 0;
     width: 100%;
     height: 100%;
     border-radius: 0;
   }
+  .askai__resize { display: none; }
 }
 
 .askai__header {

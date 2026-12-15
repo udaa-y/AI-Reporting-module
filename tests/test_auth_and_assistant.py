@@ -11,6 +11,8 @@ import json
 from contextlib import contextmanager
 
 import pytest
+
+from app.assistant.scopes import scopes_for
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, insert
 from sqlalchemy.orm import sessionmaker
@@ -156,7 +158,8 @@ def test_vanna_admin_routes_are_superadmin_only(client):
 def test_staff_only_sees_their_sections(client):
     login(client, "reception")
     keys = [s["key"] for s in client.get("/assistant/scopes").json()["scopes"]]
-    assert keys == ["appointments", "patients"]
+    assert keys == [x["key"] for x in scopes_for("staff")]
+    assert "services" not in keys and "claims" not in keys
     r = client.post("/assistant/ask", json={"force_llm": True, "scope": "services", "question": "Revenue by service?"})
     assert r.status_code == 403
 
@@ -165,7 +168,8 @@ def test_admin_and_superadmin_see_all_sections(client):
     for user in ("admin", "branchadmin"):
         login(client, user)
         keys = [s["key"] for s in client.get("/assistant/scopes").json()["scopes"]]
-        assert keys == ["appointments", "services", "medicines", "patients", "doctors", "complaints"]
+        assert keys == [x["key"] for x in scopes_for("admin")]
+        assert {"services", "claims", "denials"} <= set(keys)
         client.post("/auth/logout")
 
 

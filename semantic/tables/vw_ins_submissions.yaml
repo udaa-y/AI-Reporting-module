@@ -1,0 +1,57 @@
+# View created by scripts/sql/006_insurance_ask_ai_views.sql
+version: v1
+table: vw_Ins_Submissions
+schema_name: dbo
+description: 'Insurance claims SUBMITTED to the insurance portal: one row per claim, on its FIRST submission (view
+  over EClaim_Submission + ServiceBill + ServiceBillDetails). Use for ''claims submitted'', ''claimed amount'' and
+  per-company / doctor / department claim counts. Date = submission date.'
+columns:
+- name: dt
+  type: date
+  IS_NULLABLE: 'YES'
+  description: Claim submission date (first submission). Filter periods on this column.
+- name: claim_id
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
+    resubmissions and remittance.
+- name: branch_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Branch of the record (BranchMaster.BranchId). Filtered automatically to the user's branch.
+- name: branch_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Branch name. Use for branch-wise answers.
+- name: company_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Insurance company id (InsuranceCompany.Id). Do not show; use company_name.
+- name: company_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Insurance company (payer) name.
+- name: doctor_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Doctor id (Employee.Id). Do not show; use doctor_name.
+- name: doctor_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Doctor / clinician name.
+- name: department
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Department of the doctor.
+- name: amount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: Claimed amount in AED = payer share of the submitted bill (sum of ServiceBillDetails.PayerShare).
+- name: patient_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Patient id (Patient.Id). Join Patient for names; never show the id.
+branch_column: branch_id
+business_notes: 'Count claims with COUNT(DISTINCT claim_id). Claimed amount = SUM(amount). Never show company_id,
+  doctor_id, patient_id or branch_id: use company_name, doctor_name and branch_name. claim_id is the claim reference
+  and may be shown.'

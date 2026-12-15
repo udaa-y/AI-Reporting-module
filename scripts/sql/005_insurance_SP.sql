@@ -161,22 +161,19 @@ BEGIN
     IF @Section = 'kpi_outcomes'
     BEGIN
         ;WITH lines AS (
-            SELECT r.RemittanceId AS claim_id, r.TransactionDate AS dt,
-                   CASE WHEN v.is_denied = 0 THEN v.net_amt ELSE 0 END AS paid,
-                   v.is_denied AS denied,
-                   CASE WHEN v.is_denied = 1 THEN v.net_amt ELSE 0 END AS denied_net,
-                   MAX(r.TransactionDate) OVER (PARTITION BY r.RemittanceId) AS last_dt
-            FROM dbo.Remittance r
-            CROSS APPLY (SELECT CASE WHEN NULLIF(LTRIM(RTRIM(r.DenialCode)), '') IS NULL THEN 0 ELSE 1 END AS is_denied,
-                                ISNULL(TRY_CAST(r.Net AS decimal(18, 2)), 0) AS net_amt) v
-            WHERE r.TransactionDate >= @date_from AND r.TransactionDate < @date_to
-              AND (@branch_id IS NULL OR r.BranchId = @branch_id)
+            -- Each service line's LATEST record (vw_Ins_Remittance, script 006) remitted in the range.
+            SELECT r.claim_id, r.dt,
+                   CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END AS paid,
+                   r.denied,
+                   CASE WHEN r.denied = 1 THEN r.amount ELSE 0 END AS denied_net
+            FROM dbo.vw_Ins_Remittance r
+            WHERE r.dt >= @date_from AND r.dt < @date_to
+              AND (@branch_id IS NULL OR r.branch_id = @branch_id)
         ),
         outcome AS (
-            SELECT claim_id, MAX(last_dt) AS last_dt, SUM(paid) AS received,
-                   SUM(CASE WHEN dt = last_dt THEN 1 ELSE 0 END) AS n_lines,
-                   SUM(CASE WHEN dt = last_dt THEN denied ELSE 0 END) AS n_denied,
-                   SUM(denied_net) AS denied_net
+            -- accepted = no line denied | rejected = every line denied | partial = some lines denied
+            SELECT claim_id, MAX(dt) AS last_dt, SUM(paid) AS received,
+                   COUNT(*) AS n_lines, SUM(denied) AS n_denied, SUM(denied_net) AS denied_net
             FROM lines
             GROUP BY claim_id
         ),
@@ -197,8 +194,6 @@ BEGIN
                    CASE WHEN o.n_denied = 0
                          AND NOT EXISTS (SELECT 1 FROM dbo.EClaim_Resubmission ecr
                                          WHERE ecr.ClaimId = o.claim_id AND ecr.Active = 1)
-                         AND NOT EXISTS (SELECT 1 FROM dbo.Remittance r2
-                                         WHERE r2.RemittanceId = o.claim_id AND r2.TransactionDate < o.last_dt)
                         THEN 1 ELSE 0 END AS first_pass
             FROM outcome o
         )

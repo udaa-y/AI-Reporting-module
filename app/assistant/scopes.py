@@ -136,6 +136,44 @@ SCOPES: List[Scope] = [
         ),
         compare_starters=("Top diagnoses by branch this month",),
     ),
+
+    # ── Insurance (views from scripts/sql/006_insurance_ask_ai_views.sql) ──────
+    Scope(
+        key="claims",
+        label="Claims & Remittance",
+        description="Insurance claims submitted, billing, payments received, collection and pending claims (ageing)",
+        tables=("vw_Ins_Submissions", "vw_Ins_Resubmissions", "vw_Ins_Bills", "vw_Ins_Remittance",
+                "vw_Ins_PendingClaims", "ServiceBill", "ServiceBillDetails", "ServicePrescription",
+                "InsuranceCompany", "PatientInsurance", "Patient", "Employee"),
+        roles=("admin",),                    # Super Admins always; admins see only their branch
+        icon="Receipt",
+        starters=(
+            "How many claims were submitted this month?",
+            "How much did insurers pay us this month?",
+            "Billed vs claimed vs received by month this year",
+            "Pending claims ageing",
+        ),
+        compare_starters=(
+            "Claims submitted by branch this month",
+            "Amount received by branch by month this year",
+        ),
+    ),
+    Scope(
+        key="denials",
+        label="Denials",
+        description="Denied claims and services, denial reasons, insurers, clinicians and resubmissions",
+        tables=("vw_Ins_Remittance", "vw_Ins_Resubmissions", "vw_Ins_Submissions",
+                "DenialMaster", "InsuranceCompany", "Employee"),
+        roles=("admin",),
+        icon="ShieldAlert",
+        starters=(
+            "What is our denial rate this month?",
+            "Top 10 denial reasons this month",
+            "Which insurers deny the most this year?",
+            "Resubmission success this year",
+        ),
+        compare_starters=("Denial rate by branch this month",),
+    ),
 ]
 
 _BY_KEY = {s.key: s for s in SCOPES}

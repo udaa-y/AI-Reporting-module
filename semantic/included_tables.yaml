@@ -45,4 +45,17 @@ tables:
     description: "Stores service bill details, including patient reference, bill date, gross amount, net amount and TPS identifier."
 
   - name: ServiceBillDetails
-    description:  "stores detailed line items for each service bill, including service reference, quantity, price, payer share, discount and TPS identifier."  
+    description:  "stores detailed line items for each service bill, including service reference, quantity, price, payer share, discount and TPS identifier."
+
+  # Insurance views (scripts/sql/006_insurance_ask_ai_views.sql) — Ask AI answers insurance questions from these
+  - name: vw_Ins_Submissions
+    description: "Claims submitted to insurers, one row per claim (first submission), with claimed amount and names."
+  - name: vw_Ins_Resubmissions
+    description: "Claims resubmitted after a denial, one row per resubmission."
+  - name: vw_Ins_Bills
+    description: "Insurance bills, one row per bill, with net amount."
+  - name: vw_Ins_Remittance
+    description: "Insurer remittance, one row per service line (latest record), with paid / denied status and denial reason."
+  - name: vw_Ins_PendingClaims
+    description: "Claims submitted with no remittance yet, with days pending and ageing bucket."
+

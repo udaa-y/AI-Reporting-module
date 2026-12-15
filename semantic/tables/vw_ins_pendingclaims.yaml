@@ -1,0 +1,64 @@
+# View created by scripts/sql/006_insurance_ask_ai_views.sql
+version: v1
+table: vw_Ins_PendingClaims
+schema_name: dbo
+description: Claims SUBMITTED that have NO remittance yet, as of today, with how long they have waited (ageing).
+  One row per claim. Use for pending claims and the ageing report.
+columns:
+- name: submitted_on
+  type: date
+  IS_NULLABLE: 'YES'
+  description: First submission date of the claim.
+- name: claim_id
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
+    resubmissions and remittance.
+- name: branch_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Branch of the record (BranchMaster.BranchId). Filtered automatically to the user's branch.
+- name: branch_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Branch name. Use for branch-wise answers.
+- name: company_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Insurance company id (InsuranceCompany.Id). Do not show; use company_name.
+- name: company_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Insurance company (payer) name.
+- name: doctor_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Doctor id (Employee.Id). Do not show; use doctor_name.
+- name: doctor_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Doctor / clinician name.
+- name: department
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Department of the doctor.
+- name: amount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: Claimed amount in AED (payer share) still awaiting remittance.
+- name: days_pending
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Days since submission, as of today.
+- name: ageing_bucket
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: '''0-30 days'', ''31-60 days'', ''61-90 days'' or ''90+ days''.'
+- name: ageing_order
+  type: int
+  IS_NULLABLE: 'YES'
+  description: '1-4: sort order of ageing_bucket.'
+branch_column: branch_id
+business_notes: 'Always ''as of today'': do not filter by a period unless asked about claims submitted in a period
+  (then filter submitted_on). Order ageing buckets by ageing_order. Never show company_id, doctor_id, patient_id
+  or branch_id: use company_name, doctor_name and branch_name. claim_id is the claim reference and may be shown.'

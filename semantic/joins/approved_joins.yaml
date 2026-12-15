@@ -94,10 +94,10 @@ approved_joins:
     notes: "Branch where the service bill was prescribed."
 
   
-  - from_table: ServiceBill
-    to_table: Remittance
+  - from_table: Remittance
+    to_table: BranchMaster
     join_type: INNER JOIN
-    condition: "sb.BranchId = b.BranchId"
+    condition: "r.BranchId = b.BranchId"
     aliases: {Remittance: "r", BranchMaster: "b"}
     notes: "Branch where the remittance for a claim submission was received. Use this connection to get the branch-wise remittance details for each claim submission."
 
@@ -105,7 +105,7 @@ approved_joins:
   - from_table: EClaim_Submission
     to_table: BranchMaster
     join_type: INNER JOIN
-    condition: "es.BranchId = b.BranchId"
+    condition: "ecs.BranchId = b.BranchId"
     aliases: {EClaim_Submission: "ecs", BranchMaster: "b"}
     notes: "Branch where the service bill was prescribed."
 
@@ -232,7 +232,41 @@ approved_joins:
     join_type : LEFT JOIN
     condition : "ic.Code = r.SenderId"
     aliases : {InsuranceCompany: "ic", Remittance: "r"}
-    notes : "Connects insurance companies to their remittance records. Use this connection to get the remittance details for each insurance company, including the sender id and other relevant information."  
+    notes : "Connects insurance companies to their remittance records. Use this connection to get the remittance details for each insurance company, including the sender id and other relevant information."
 
+  # ── Insurance views (006_insurance_ask_ai_views.sql) — they already carry company / doctor / branch names ──
+  - from_table: vw_Ins_Submissions
+    to_table: vw_Ins_Remittance
+    join_type: LEFT JOIN
+    condition: "s.claim_id = r.claim_id"
+    aliases: {vw_Ins_Submissions: "s", vw_Ins_Remittance: "r"}
+    notes: "A submitted claim and its remittance lines. Aggregate remittance lines per claim_id before joining to avoid double counting."
 
-  
+  - from_table: vw_Ins_Submissions
+    to_table: vw_Ins_Resubmissions
+    join_type: LEFT JOIN
+    condition: "s.claim_id = rs.claim_id"
+    aliases: {vw_Ins_Submissions: "s", vw_Ins_Resubmissions: "rs"}
+    notes: "A submitted claim and its resubmissions (a claim can be resubmitted more than once)."
+
+  - from_table: vw_Ins_Resubmissions
+    to_table: vw_Ins_Remittance
+    join_type: LEFT JOIN
+    condition: "rs.claim_id = r.claim_id"
+    aliases: {vw_Ins_Resubmissions: "rs", vw_Ins_Remittance: "r"}
+    notes: "Outcome of resubmitted claims (the remittance view keeps each line's latest record)."
+
+  - from_table: vw_Ins_Remittance
+    to_table: DenialMaster
+    join_type: LEFT JOIN
+    condition: "r.denial_code = dm.DenialCode"
+    aliases: {vw_Ins_Remittance: "r", DenialMaster: "dm"}
+    notes: "Denial details. The view already has denial_reason; join only for other DenialMaster columns."
+
+  - from_table: vw_Ins_Submissions
+    to_table: Patient
+    join_type: LEFT JOIN
+    condition: "s.patient_id = p.Id"
+    aliases: {vw_Ins_Submissions: "s", Patient: "p"}
+    notes: "Patient details of a submitted claim."
+

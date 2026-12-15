@@ -1,0 +1,87 @@
+# View created by scripts/sql/006_insurance_ask_ai_views.sql
+version: v1
+table: vw_Ins_Remittance
+schema_name: dbo
+description: Remittance results from insurers, one row per SERVICE LINE of a claim, keeping only the LATEST record
+  of each line (older rows are earlier checks or results before a resubmission). Use for received amounts, denials,
+  denial reasons and claim outcomes. Date = remittance date.
+columns:
+- name: dt
+  type: date
+  IS_NULLABLE: 'YES'
+  description: Remittance date of the line's latest record. Filter periods on this column.
+- name: claim_id
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
+    resubmissions and remittance.
+- name: branch_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Branch of the record (BranchMaster.BranchId). Filtered automatically to the user's branch.
+- name: branch_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Branch name. Use for branch-wise answers.
+- name: company_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Insurance company id (InsuranceCompany.Id). Do not show; use company_name.
+- name: company_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Insurance company (payer) name.
+- name: doctor_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Doctor id (Employee.Id). Do not show; use doctor_name.
+- name: doctor_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Doctor / clinician name.
+- name: department
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Department of the doctor.
+- name: amount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: Net = payer share in AED of the service line. Paid when denied = 0, denied when denied = 1.
+- name: patient_id
+  type: int
+  IS_NULLABLE: 'YES'
+  description: Patient id (Patient.Id). Join Patient for names; never show the id.
+- name: denied
+  type: int
+  IS_NULLABLE: 'YES'
+  description: 1 = the line's latest record has a denial code (denied), 0 = paid.
+- name: line_status
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: '''Paid'' or ''Denied''.'
+- name: denial_code
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Denial code of the line (DenialMaster.DenialCode); NULL when paid.
+- name: denial_reason
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Denial reason text (DenialMaster.DenialDescription).
+- name: service_code
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Code of the service or medicine on the line.
+- name: service_name
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: Service name for the code (from ServicePrescription).
+- name: settlement_date
+  type: date
+  IS_NULLABLE: 'YES'
+  description: Date the insurer settled the payment.
+branch_column: branch_id
+business_notes: 'Received amount = SUM(CASE WHEN denied = 0 THEN amount ELSE 0 END). Denied amount = SUM(CASE WHEN
+  denied = 1 THEN amount ELSE 0 END). Claim outcome, per claim_id: Accepted = no denied line, Rejected = every line
+  denied, Partially paid = some lines denied. Denial rate = claims with a denied line / claims remitted. Never show
+  company_id, doctor_id, patient_id or branch_id: use company_name, doctor_name and branch_name. claim_id is the
+  claim reference and may be shown.'

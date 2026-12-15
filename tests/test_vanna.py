@@ -70,7 +70,8 @@ def test_trains_from_project_semantic_layer(stub):
     vn = stub("")
     df = vn.get_training_data()
     counts = df.training_data_type.value_counts().to_dict()
-    assert counts["ddl"] == 7                      # 6 clinic tables + BranchMaster
+    from app.semantic.loader import SemanticLoader
+    assert counts["ddl"] == len(SemanticLoader("semantic").load_all_tables())   # one DDL per table / view
     docs = " ".join(df[df.training_data_type == "documentation"].content)
     assert "Appointment.DoctorId = Employee.Id" in docs
     assert "Add domain-specific notes" not in docs

@@ -23,6 +23,10 @@ learned_examples.yaml = added automatically from 👍 feedback):
 
 SQL slots:  {date_from} {date_to} (exclusive) {date_last} (inclusive)
             {prev_from} {prev_to} {prev_last}  (the period just before)   {top_n}
+            {insurer_filter}  "AND <insurer column> = <id>" when the question names an
+                              insurance company ("…for Daman"), else nothing. The template
+                              names the column with  insurer: s.company_id
+Optional:   followups: [template_id, …]  the next questions offered, in this order.
 
 Matching (pure Python): the question's period ("last month", "Q1 2026",
 "between 1 Jan and 15 Mar"…) and top-N are extracted, words are normalised
@@ -40,6 +44,7 @@ import logging
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -270,12 +275,24 @@ for canonical, words in {
     "gender": "gender genders sex",
     "nationality": "nationality nationalities country countries",
     "age": "age ages age-group age-groups",
-    "status": "status statuses state",
+    "status": "status statuses state outcome outcomes result results",
     "revenue": "revenue revenues income earnings sales billing billed",
     "service": "service services procedure procedures test tests",
     "medicine": "medicine medicines medication medications drug drugs prescription prescriptions",
     "complaint": "complaint complaints symptom symptoms",
     "diagnosis": "diagnosis diagnoses diagnosed diagnose diagnostic diagnostics dx condition conditions illness illnesses disease diseases icd",
+    # Insurance
+    "claim": "claim claims claimed eclaim eclaims e-claim e-claims",
+    "insurer": "insurer insurers payer payers tpa tpas",
+    "submit": "submit submits submitted submission submissions sent send",
+    "resubmit": "resubmit resubmits resubmitted resubmission resubmissions resent resend",
+    "remittance": "remittance remittances remitted remit ra",
+    "receive": "receive received receipt receipts collected collection collections paid pay payment payments",
+    "denial": "denial denials denied deny denies rejection rejections rejected reject declined decline",
+    "pending": "pending outstanding unpaid awaiting waiting open unsettled",
+    "accept": "accept accepted acceptance approved approve approval",
+    "settlement": "settlement settlements settled settle",
+    "reason": "reason reasons cause causes why",
     "average": "average avg mean",
     "previous": "previous prior preceding earlier",
 }.items():
@@ -289,7 +306,12 @@ what which who whom whose how many much each every all there their this that the
 counts total totals amount see saw seen sees treated attended handled made happened so far overall currently
 data report reports wise than more fewer less just only also about across between during over into some any
 when where why breakdown broken split down up out view chart graph table per-month period periods
+insurance
 """.split())
+
+# Insurance company names made only of these words are never treated as a name.
+_GENERIC_NAME_WORDS = {"insurance", "insurer", "insurers", "company", "companies", "co", "llc", "ltd",
+                       "plc", "psc", "pjsc", "group", "services", "uae", "the", "and"}
 
 # Generic words count half when judging how specific a phrasing is.
 _LOW_WEIGHT = {"appointment", "patient"}
@@ -309,6 +331,9 @@ def terms(text: str) -> List[str]:
     """Meaningful, normalised words of a question (slots like {period} removed)."""
     text = re.sub(r"\{[a-z_]+\}", " ", text.lower())
     text = text.replace("no show", "noshow").replace("follow up", "followup").replace("over time", "over-time")
+    text = re.sub(r"\binsurance (?:compan(?:y|ies)|providers?)\b", "insurer", text)
+    text = text.replace("first pass", "first-pass").replace("first time", "first-pass").replace("clean claim", "first-pass claim")
+    text = text.replace("self paying", "self-pay").replace("self pay", "self-pay")
     out = []
     for w in re.findall(r"[a-z][a-z\-]*", text):
         if w in _STOP:
@@ -348,6 +373,8 @@ class Template:
     branch_compare: bool = False
     fixed: Dict[str, Any] = field(default_factory=dict)   # learned: period/top_n baked into the SQL
     source: str = "examples"
+    insurer: Optional[str] = None                         # column filtered by {insurer_filter}
+    followups: List[str] = field(default_factory=list)    # template ids offered next
 
     @property
     def slots(self) -> set:
@@ -360,7 +387,7 @@ class Template:
     def to_yaml(self) -> dict:
         data = {"id": self.id, "scope": self.scopes[0] if len(self.scopes) == 1 else self.scopes,
                 "questions": self.questions, "sql": self.sql}
-        for key in ("defaults", "chart", "fixed"):
+        for key in ("defaults", "chart", "fixed", "insurer", "followups"):
             if getattr(self, key):
                 data[key] = getattr(self, key)
         if self.branch_compare:
@@ -372,7 +399,7 @@ class Template:
 class Match:
     template: Template
     phrasing: str
-    params: Dict[str, Any]          # period (Period), top_n (int)
+    params: Dict[str, Any]          # period (Period), top_n (int), insurer ((id, name))
     auto: bool
     score: float
 
@@ -386,6 +413,9 @@ def render_question(phrasing: str, params: Dict[str, Any]) -> str:
         text = text.replace("{period}", params["period"].label)
     if "top_n" in params:
         text = text.replace("{top_n}", str(params["top_n"]))
+    insurer = params.get("insurer")
+    if insurer:
+        text = text.replace("{insurer}", insurer[1]) if "{insurer}" in text else f"{text} for {insurer[1]}"
     text = re.sub(r"\s*\{[a-z_]+\}", "", text)
     return text[:1].upper() + text[1:]
 
@@ -407,6 +437,10 @@ def render_sql(template: Template, params: Dict[str, Any]) -> str:
         )
     if "top_n" in params:
         values["top_n"] = str(int(params["top_n"]))
+    if "insurer_filter" in template.slots:
+        insurer = params.get("insurer")
+        values["insurer_filter"] = (f"AND {template.insurer} = {int(insurer[0])}"     # int() = only a number
+                                    if insurer and template.insurer else "")
     missing = template.slots - set(values)
     if missing:
         raise ValueError(f"Template {template.id} needs values for: {', '.join(sorted(missing))}")
@@ -425,6 +459,38 @@ class Library:
         self.learned_path = learned_path
         self._templates: Optional[List[Template]] = None
         self._lock = threading.Lock()
+        self._insurer_source = None                       # () -> [(id, name)], set by the API
+        self._insurers: Tuple[float, List[Tuple[int, str]]] = (0.0, [])
+
+    # Insurance company names ("…for Daman") -------------------------------------
+    def set_insurer_source(self, fn) -> None:
+        """fn() returns [(id, name)] of insurance companies; read at most every 10 minutes."""
+        self._insurer_source = fn
+        self._insurers = (0.0, [])
+
+    def insurers(self) -> List[Tuple[int, str]]:
+        loaded_at, names = self._insurers
+        if self._insurer_source and time.monotonic() - loaded_at > 600:
+            try:
+                names = [(int(i), str(n).strip()) for i, n in self._insurer_source() if n and str(n).strip()]
+            except Exception as exc:                       # never block answering on this
+                logger.warning("[Library] Could not load insurance company names: %s", exc)
+            self._insurers = (time.monotonic(), names)
+        return names
+
+    def find_insurer(self, text: str) -> Optional[Tuple[Tuple[int, str], Tuple[int, int]]]:
+        """((id, name), span) of an insurance company named in the text, longest name first."""
+        best = None
+        for company_id, name in self.insurers():
+            words = re.findall(r"[a-z0-9]+", name.lower())
+            # Skip names made only of generic words (they would match ordinary questions).
+            if not words or len("".join(words)) < 3 or all(w in _STOP or w in _GENERIC_NAME_WORDS for w in words):
+                continue
+            pattern = r"\b" + r"[\W_]*".join(map(re.escape, words)) + r"\b"
+            m = re.search(pattern, text, re.I)
+            if m and (best is None or (m.end() - m.start()) > (best[1][1] - best[1][0])):
+                best = ((company_id, name), m.span())
+        return best
 
     # Loading ------------------------------------------------------------------
     def templates(self) -> List[Template]:
@@ -476,6 +542,8 @@ class Library:
             branch_compare=bool(item.get("branch_compare")),
             fixed=item.get("fixed") or {},
             source=source,
+            insurer=item.get("insurer") or None,
+            followups=[str(x) for x in item.get("followups") or []],
         )
 
     # Matching -----------------------------------------------------------------
@@ -483,9 +551,16 @@ class Library:
               today: Optional[dt.date] = None) -> Tuple[Optional[Match], List[Match]]:
         """(confident match or None, 'did you mean' suggestions)."""
         today = today or dt.date.today()
-        found = parse_period(question, today)
-        top = parse_top_n(question)
+        insurer_hit = self.find_insurer(question)
         text = question
+        if insurer_hit:      # "…for Daman": the name is a filter, not a word to match
+            (a, b), insurer = insurer_hit[1], insurer_hit[0]
+            text = text[:a] + " " + text[b:]
+            text = re.sub(r"\b(?:for|from|by|of|with|to)\s*(?=\s*(?:$|[?.!,]))", " ", text.strip())
+        else:
+            insurer = None
+        found = parse_period(text, today)
+        top = parse_top_n(text)
         for span in sorted([s for s in (found and found[1], top and top[1]) if s], reverse=True):
             text = text[: span[0]] + " " + text[span[1]:]
         # "…this month vs last month": the second period just means "the previous period".
@@ -505,6 +580,11 @@ class Library:
             params, compatible = self._params(t, found, top, today)
             if params is None:
                 continue
+            if insurer:
+                if t.insurer and "insurer_filter" in t.slots:
+                    params["insurer"] = insurer
+                else:
+                    compatible = False      # this template cannot filter by insurer
             for phrasing in t.questions:
                 q_cov, p_cov = _coverage(q_terms, terms(phrasing))
                 score = (q_cov + p_cov) / 2
@@ -546,33 +626,55 @@ class Library:
         return params, compatible
 
     def related(self, question: str, scope: str, can_compare_branches: bool, exclude: Optional[str],
-                period: Optional[Period] = None, limit: int = 3) -> List[str]:
-        """Other library questions for this section — free follow-ups (no LLM)."""
+                period: Optional[Period] = None, limit: int = 3,
+                insurer: Optional[Tuple[int, str]] = None) -> List[str]:
+        """
+        Next questions for this section — free follow-ups (no LLM). The answered
+        template's own `followups` come first, then the closest other questions.
+        A named insurer ("…for Daman") carries over to follow-ups that can filter by it.
+        """
         q_terms = terms(question)
-        scored = []
-        for t in self.templates():
+        base = self.get(exclude) if exclude else None
+        explicit = [x for x in (self.get(i) for i in (base.followups if base else [])) if x]
+
+        def usable(t: Template) -> bool:
             if t.id == exclude or not t.questions or ("*" not in t.scopes and scope not in t.scopes):
-                continue
+                return False
             if t.branch_compare and not can_compare_branches:
-                continue
-            if t.fixed.get("period") or t.source == "learned":
-                continue
+                return False
+            return not (t.fixed.get("period") or t.source == "learned")
+
+        def render(t: Template) -> str:
             phrasing = t.questions[0]
-            overlap = len(set(q_terms) & set(terms(phrasing)))
-            params = {}
+            params: Dict[str, Any] = {}
             if "{period}" in phrasing:
                 default = parse_period(str(t.defaults.get("period", "this month")))
                 default = default[0] if default else None
                 # Keep the asked period unless it is too short for this question
                 # (e.g. "appointments by month" needs more than one month).
-                fits = period and (not default or (period.end - period.start) >= (default.end - default.start))
+                # (a few days' tolerance: "last month" fits a "this month" question even when shorter)
+                fits = period and (not default or
+                                   (period.end - period.start).days >= (default.end - default.start).days - 3)
                 if fits or default:
                     params["period"] = period if fits else default
             if "{top_n}" in phrasing:
                 params["top_n"] = int(t.defaults.get("top_n", 10))
-            scored.append((overlap, render_question(phrasing, params)))
-        scored.sort(key=lambda x: -x[0])
-        return [q for _, q in scored[:limit]]
+            if insurer and t.insurer:
+                params["insurer"] = insurer
+            return render_question(phrasing, params)
+
+        out: List[str] = []
+        for t in explicit:
+            if usable(t) and len(out) < limit:
+                out.append(render(t))
+        scored = sorted(((len(set(q_terms) & set(terms(t.questions[0]))), t)
+                         for t in self.templates() if usable(t) and t not in explicit),
+                        key=lambda x: -x[0])
+        for _, t in scored:
+            if len(out) >= limit:
+                break
+            out.append(render(t))
+        return out
 
     def get(self, template_id: str) -> Optional[Template]:
         return next((t for t in self.templates() if t.id == template_id), None)

@@ -186,3 +186,136 @@ def test_super_admin_all_branches_uses_branch_templates(client, no_llm):
     reply = ask(client, question="which branch had the most appointments last month")
     assert reply["payload"]["template_id"] == "appointments_by_branch"
     assert "BranchId IN" not in no_llm[-1]                         # all branches: no filter
+
+
+# ── Insurance (semantic/few_shots/insurance.yaml) ─────────────────────────────
+
+from app.assistant import scopes as scopes_mod                       # noqa: E402
+from app.semantic.loader import SemanticLoader                       # noqa: E402
+from app.utils.sql_safety import apply_branch_scope, validate_sql    # noqa: E402
+
+
+@pytest.fixture
+def ins_lib(monkeypatch):
+    lib = library_mod.get_library()
+    lib.set_insurer_source(lambda: [(12, "Daman"), (3, "AXA Gulf"), (7, "National Health Insurance"),
+                                    (9, "Insurance Company")])
+    yield lib
+    lib.set_insurer_source(None)
+
+
+INSURANCE_RULES = SemanticLoader("semantic").load_branch_rules()
+
+
+def test_insurance_views_are_branch_aware():
+    for view in ("vw_ins_submissions", "vw_ins_resubmissions", "vw_ins_bills", "vw_ins_remittance",
+                 "vw_ins_pendingclaims"):
+        assert INSURANCE_RULES[view]["column"] == "branch_id"
+
+
+def test_every_insurance_template_is_valid_and_branch_scoped(ins_lib):
+    ins = [t for t in ins_lib.templates() if t.id.startswith("ins_")]
+    assert len(ins) >= 38
+    ids = {t.id for t in ins_lib.templates()}
+    for t in ins:
+        assert set(t.scopes) <= {"claims", "denials"}, t.id
+        assert all(f in ids for f in t.followups), (t.id, t.followups)
+        params, _ = ins_lib._params(t, None, None, TODAY)
+        if t.insurer:
+            params["insurer"] = (12, "Daman")
+        sql = render_sql(t, params)
+        if t.insurer:
+            assert "= 12" in sql, t.id
+        for key in t.scopes:
+            allowed = {x.lower() for x in scopes_mod.get_scope(key).all_tables}
+            check = validate_sql(sql, allowed_tables=allowed)
+            assert check.passed, (t.id, check.errors)
+            scoped = apply_branch_scope(check.sanitized_sql, [2], INSURANCE_RULES)
+            assert "IN (2)" in scoped, t.id
+            sqlglot.parse_one(scoped, read="tsql")
+
+
+@pytest.mark.parametrize("question, scope, template, period", [
+    ("How many claims did we submit last month?", "claims", "ins_claims_total", "last month"),
+    ("e-claims sent to insurers in Q1 2026", "claims", "ins_claims_total", "Q1 2026"),
+    ("how much did the insurance companies pay us this year", "claims", "ins_received_total", "this year"),
+    ("collection rate by payer this year", "claims", "ins_collection_rate_by_company", "this year"),
+    ("ageing report", "claims", "ins_pending_ageing", None),
+    ("Billed vs claimed vs received by month this year", "claims", "ins_billed_claimed_received_by_month", "this year"),
+    ("most common rejection reasons last month", "denials", "ins_top_denial_reasons", "last month"),
+    ("which payers deny the most this year", "denials", "ins_denied_by_company", "this year"),
+    ("first time acceptance rate this month", "denials", "ins_first_pass_rate", "this month"),
+    ("were resubmitted claims paid this year", "denials", "ins_resubmission_outcome", "this year"),
+])
+def test_insurance_rewordings_match(ins_lib, question, scope, template, period):
+    best, _ = ins_lib.match(question, scope, False, TODAY)
+    assert best and best.template.id == template, (question, best and best.template.id)
+    if period:
+        assert best.params["period"].label == period
+
+
+def test_insurer_named_in_question_filters_the_template(ins_lib):
+    best, _ = ins_lib.match("Top 5 denial reasons for Daman last month", "denials", False, TODAY)
+    assert best.template.id == "ins_top_denial_reasons" and best.params["insurer"] == (12, "Daman")
+    assert best.params["top_n"] == 5 and best.params["period"].label == "last month"
+    sql = render_sql(best.template, best.params)
+    assert "AND r.company_id = 12" in sql and "TOP 5" in sql
+    assert best.question_text().endswith("for Daman")
+    # longest name wins; names made of generic words are ignored
+    best, _ = ins_lib.match("denial rate for national health insurance this month", "denials", False, TODAY)
+    assert best.params["insurer"] == (7, "National Health Insurance")
+    best, _ = ins_lib.match("denied amount by insurance company this month", "denials", False, TODAY)
+    assert best.template.id == "ins_denied_by_company" and "insurer" not in best.params
+
+
+def test_insurer_with_a_template_that_cannot_filter_is_not_auto(ins_lib):
+    best, suggestions = ins_lib.match("claims submitted by insurer for AXA Gulf this month", "claims", False, TODAY)
+    assert best is None or best.template.insurer
+
+
+def test_explicit_followups_come_first_and_keep_the_insurer(ins_lib):
+    related = ins_lib.related("denial rate last month", "denials", False, exclude="ins_denial_rate",
+                              period=parse_period("last month", TODAY)[0], insurer=(12, "Daman"))
+    assert related[0].startswith("Top 10 denial reasons") and related[0].endswith("for Daman")
+    assert "insurer" in related[1].lower()        # by-insurer template: no "for Daman"
+    assert "for Daman" not in related[1]
+
+
+def test_insurance_sections_are_admin_only():
+    staff = [s["key"] for s in scopes_mod.scopes_for("staff")]
+    admin = [s["key"] for s in scopes_mod.scopes_for("admin")]
+    assert "claims" not in staff and "denials" not in staff
+    assert {"claims", "denials"} <= set(admin)
+    assert scopes_mod.scopes_for("superadmin")[-1]["compare_starters"]
+
+
+def test_validator_accepts_cte_names_but_checks_their_tables():
+    ok = validate_sql("WITH c AS (SELECT a.PatientId FROM Appointment a) SELECT COUNT(*) AS N FROM c",
+                      allowed_tables={"appointment"})
+    assert ok.passed, ok.errors
+    bad = validate_sql("WITH c AS (SELECT * FROM EmployeeLogin) SELECT * FROM c", allowed_tables={"appointment"})
+    assert not bad.passed and "employeelogin" in bad.errors[0]
+
+
+def test_admin_asks_insurance_question_from_the_library(client, no_llm, ins_lib):
+    login(client, "branchadmin")
+    reply = client.post("/assistant/ask", json={"scope": "denials",
+                                                "question": "Top 5 denial reasons for Daman last month"}).json()
+    p = reply["messages"][1]["payload"]
+    assert p["source"] == "library" and p["template_id"] == "ins_top_denial_reasons"
+    assert p["period_label"] == "last month · Daman"
+    sql = no_llm[-1]
+    assert "r.company_id = 12" in sql and "branch_id IN (" in sql and "TOP 5" in sql
+    assert any(q.endswith("for Daman") for q in p["related"])
+
+
+def test_staff_cannot_use_insurance_sections(client, no_llm):
+    login(client, "reception")
+    r = client.post("/assistant/ask", json={"scope": "claims", "question": "claims submitted this month"})
+    assert r.status_code == 403
+
+
+def test_related_keeps_a_slightly_shorter_asked_period(ins_lib):
+    related = ins_lib.related("denial rate last month", "denials", False, exclude="ins_denial_rate",
+                              period=parse_period("last month", TODAY)[0])
+    assert "last month" in related[0]          # November (30 days) still fits a "this month" default

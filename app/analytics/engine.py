@@ -519,7 +519,8 @@ def _branch_comparison(df: pd.DataFrame, roles: dict, primary: Optional[str], la
 
 def _pretty(column: str) -> str:
     text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(column)).replace("_", " ").strip()
-    return re.sub(r"\bPct\b", "%", text, flags=re.I).lower()
+    text = re.sub(r"\bPct\b", "%", text, flags=re.I).lower()
+    return re.sub(r"\baed\b", "(AED)", text)            # "ClaimedAmountAED" → "claimed amount (AED)"
 
 
 def quick_summary(columns: List[str], rows: List[Dict[str, Any]], today: Optional[dt.date] = None) -> str:

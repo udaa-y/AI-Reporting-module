@@ -177,11 +177,17 @@ def _has_comment_injection(sql: str) -> bool:
 
 
 def _extract_table_names(parsed: exp.Expression) -> set[str]:
-    """Extract all table names referenced in the query (lowercase)."""
+    """
+    Extract all real table names referenced in the query (lowercase).
+    Names of CTEs (WITH x AS (...)) are not tables, so they are skipped — the
+    tables used INSIDE each CTE are still collected and checked.
+    """
+    ctes = {c.alias_or_name.lower() for c in parsed.find_all(exp.CTE)}
     tables = set()
     for table in parsed.find_all(exp.Table):
-        if table.name:
-            tables.add(table.name.lower())
+        name = table.name.lower() if table.name else ""
+        if name and not (name in ctes and not table.args.get("db")):
+            tables.add(name)
     return tables
 
 
