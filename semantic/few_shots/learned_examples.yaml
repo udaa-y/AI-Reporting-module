@@ -31,3 +31,17 @@ templates:
     GROUP BY e.Name
 
     ORDER BY Appointments DESC'
+- id: learned_94d9158df4
+  scope: remittance
+  questions:
+  - get me the list of partial claims approved in the remittances received this year
+  sql: "WITH ClaimOutcomes AS (\n    SELECT claim_id,\n           SUM(CASE WHEN denied = 0 THEN 1 ELSE 0 END) AS PaidLines,\n           SUM(CASE WHEN denied = 1 THEN 1 ELSE 0 END) AS DeniedLines\n    FROM vw_Ins_Remittance\n    WHERE dt >= DATEFROMPARTS(YEAR(GETDATE()), 1, 1) \n      AND dt < DATEFROMPARTS(YEAR(GETDATE()) + 1, 1, 1)\n    GROUP BY claim_id\n)\nSELECT r.claim_id, \n       r.branch_name, \n       r.company_name, \n       r.doctor_name, \n       r.department, \n       r.amount, \n       r.denial_code, \n       r.denial_reason, \n       r.service_code, \n       r.service_name, \n       r.settlement_date\nFROM vw_Ins_Remittance r\nJOIN ClaimOutcomes co ON r.claim_id = co.claim_id\nWHERE co.PaidLines > 0 AND co.DeniedLines > 0\nORDER BY r.claim_id"
+  fixed:
+    period: this:year
+- id: learned_e1c28a286e
+  scope: remittance
+  questions:
+  - which insurance company has received the most remittance this year
+  sql: "WITH TotalRemittance AS (\n    SELECT r.company_name,\n           SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS TotalReceived\n    FROM vw_Ins_Remittance r\n    WHERE r.dt >= DATEFROMPARTS(YEAR(GETDATE()), 1, 1) \n      AND r.dt < DATEFROMPARTS(YEAR(GETDATE()) + 1, 1, 1)\n    GROUP BY r.company_name\n)\nSELECT TOP 1 company_name, TotalReceived\nFROM TotalRemittance\nORDER BY TotalReceived DESC"
+  fixed:
+    period: this:year

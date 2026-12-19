@@ -102,7 +102,7 @@ export default function InsuranceOverview({ range, branchId, branchLabel }) {
         )}
         {!(kpis.error && !kpis.data) && (
           <KpiGrid kpis={kpis.data?.kpis} loading={kpis.loading} compare={kpis.data?.previous_range.compare}
-                   skeletonCount={12} />
+                   skeletonCount={13} />
         )}
       </section>
 

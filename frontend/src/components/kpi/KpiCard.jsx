@@ -1,6 +1,6 @@
 import {
   Activity, ArrowDownRight, ArrowUpRight, Ban, CalendarCheck, CheckCircle2, Clock, FileCheck2, FileText,
-  Hourglass, Minus, Percent, Pill, Receipt, Repeat, RotateCcw, Send, ShieldAlert, Stethoscope, UserPlus,
+  BadgeCheck, HandCoins, Hourglass, Minus, Percent, Pill, Receipt, Repeat, RotateCcw, Send, ShieldAlert, Stethoscope, UserPlus,
   Users, Wallet,
 } from "lucide-react";
 
@@ -31,6 +31,8 @@ const ICONS = {
   denied_amount: ShieldAlert,
   collection_rate: Percent,
   outstanding_amount: Hourglass,
+  received_for_submitted_claims: HandCoins,
+  paid_submitted_claims: BadgeCheck,
 };
 
 /**

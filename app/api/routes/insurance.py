@@ -199,63 +199,51 @@ def _pct(part, whole) -> Optional[float]:
 
 # ── KPIs ──────────────────────────────────────────────────────────────────────
 
+# KPI queries run a few at a time (each card × 2 periods) so a page load never takes
+# every connection in the pool.
+_KPI_PARALLEL = 6
+
+
 async def compute_kpis(from_date: dt.date, to_date: dt.date, compare: str, branch_id: Optional[int]) -> dict:
+    """Every Kpi in kpi_queries.KPI_CARDS, for the range and the comparison range."""
     cache_key = f"kpis:{from_date}:{to_date}:{compare}:{branch_id}"
     hit = _cached(cache_key)
     if hit:
         return hit
-    r = _ranges(from_date, to_date, compare)
-    prev_from, prev_to = r.pop("prev")
-    branch = "AND s.branch_id = :branch_id" if branch_id is not None else ""
-    branch_r = "AND r.BranchId = :branch_id" if branch_id is not None else ""
-    extra = {"branch_id": branch_id} if branch_id is not None else {}
-    both = {**r, **extra}
+    prev_from, prev_to = comparison_range(from_date, to_date, "period" if compare == "none" else compare)
     one = dt.timedelta(days=1)
-    cur = {"date_from": from_date, "date_to": to_date + one, **extra}
-    prev = {"date_from": prev_from, "date_to": prev_to + one, **extra}
+    periods = {
+        "cur": {"date_from": from_date, "date_to": to_date + one, "branch_id": branch_id},
+        "prev": {"date_from": prev_from, "date_to": prev_to + one, "branch_id": branch_id},
+    }
+    gate = asyncio.Semaphore(_KPI_PARALLEL)
+
+    async def value(kpi, period):
+        async with gate:
+            rows = await _run(f"kpi:{kpi.key}:{period}", kpi.sql, periods[period])
+        v = rows[0].get("value") if rows else None
+        return None if v is None and kpi.format == "percent" else (v or 0)
 
     start = time.perf_counter()
-    results = await _gather(
-        "insurance KPIs",
-        _run("kpi_submissions", Q.KPI_SUBMISSIONS.format(branch=branch), both),
-        _run("kpi_bills", Q.KPI_BILLS.format(branch=branch), both),
-        _run("kpi_resubmissions", Q.KPI_RESUBMISSIONS.format(branch=branch), both),
-        _run("kpi_outcomes", Q.KPI_CLAIM_OUTCOMES.format(branch_r=branch_r), cur),
-        _run("kpi_outcomes", Q.KPI_CLAIM_OUTCOMES.format(branch_r=branch_r), prev),
-        _run("kpi_pending", Q.KPI_PENDING.format(branch=branch), cur),
-        _run("kpi_pending", Q.KPI_PENDING.format(branch=branch), prev),
-    )
-    first = lambda rows: {k: (v or 0) for k, v in (rows[0] if rows else {}).items()}  # noqa: E731
-    sub, bills, res, out_c, out_p, pen_c, pen_p = (first(x) for x in results)
+    jobs = [(k, p) for k in Q.KPI_CARDS for p in ("cur", "prev")]
+    results = await _gather("insurance KPIs", *(value(k, p) for k, p in jobs))
+    now, before = {}, {}
+    for (k, p), v in zip(jobs, results):
+        (now if p == "cur" else before)[k.key] = v
 
-    def side(out: dict, pen: dict, suffix: str) -> dict:
-        return {
-            "claims_submitted": sub.get(f"claims_submitted_{suffix}", 0),
-            "claimed_amount": sub.get(f"claimed_amount_{suffix}", 0),
-            "billed_amount": bills.get(f"billed_amount_{suffix}", 0),
-            "resubmitted_claims": res.get(f"resubmitted_claims_{suffix}", 0),
-            "accepted_claims": out.get("accepted", 0),
-            "rejected_claims": out.get("rejected", 0),
-            "partial_claims": out.get("partial", 0),
-            "processed_claims": out.get("processed", 0),
-            "pending_claims": pen.get("pending", 0),
-            "outstanding_amount": pen.get("pending_amount", 0),
-            "received_amount": out.get("received", 0),
-            "denied_amount": out.get("denied_amount", 0),
-            "first_pass_rate": _pct(out.get("first_pass", 0), out.get("processed", 0)),
-            "collection_rate": _pct(out.get("received", 0), out.get("claimed_processed", 0)),
-        }
-
-    now, before = side(out_c, pen_c, "cur"), side(out_p, pen_p, "prev")
     kpis = []
-    for key, label, fmt, description, better in Q.KPI_DEFINITIONS:
-        value, previous = now.get(key), before.get(key)
-        if fmt == "percent":       # rates change in percentage points
-            change, unit = (round(value - previous, 1) if value is not None and previous is not None else None), "pts"
+    for k in Q.KPI_CARDS:
+        if not k.card:
+            continue
+        value_, previous = now.get(k.key), before.get(k.key)
+        if k.format == "percent":       # rates change in percentage points
+            change = round(value_ - previous, 1) if value_ is not None and previous is not None else None
+            unit = "pts"
         else:
-            change, unit = (round((value - previous) / previous * 100, 1) if previous else None), "%"
-        kpis.append({"key": key, "label": label, "format": fmt, "description": description, "better": better,
-                     "value": value, "previous": previous, "change_pct": change, "change_unit": unit})
+            change, unit = (round((value_ - previous) / previous * 100, 1) if previous else None), "%"
+        kpis.append({"key": k.key, "label": k.label, "format": k.format, "description": k.description,
+                     "better": k.better, "value": value_, "previous": previous,
+                     "change_pct": change, "change_unit": unit})
 
     response = {
         "range": {"from": from_date.isoformat(), "to": to_date.isoformat(),
@@ -264,21 +252,10 @@ async def compute_kpis(from_date: dt.date, to_date: dt.date, compare: str, branc
                            "compare": "period" if compare == "none" else compare},
         "branch_id": branch_id,
         "kpis": kpis,
-        # Claim status donut: remitted in the period (by outcome) + still pending.
-        "status": [
-            {"key": "accepted", "label": "Accepted", "value": now["accepted_claims"]},
-            {"key": "partial", "label": "Partially paid", "value": now["partial_claims"]},
-            {"key": "rejected", "label": "Rejected", "value": now["rejected_claims"]},
-            {"key": "pending", "label": "Pending", "value": now["pending_claims"]},
-        ],
-        # Amount flow bars (AED).
-        "amounts": [
-            {"key": "billed_amount", "label": "Billed", "value": now["billed_amount"]},
-            {"key": "claimed_amount", "label": "Claimed", "value": now["claimed_amount"]},
-            {"key": "received_amount", "label": "Received", "value": now["received_amount"]},
-            {"key": "denied_amount", "label": "Denied", "value": now["denied_amount"]},
-            {"key": "outstanding_amount", "label": "Outstanding", "value": now["outstanding_amount"]},
-        ],
+        # Claim status donut and Amount flow bars (kpi_queries.STATUS_DONUT / AMOUNT_FLOW).
+        "status": [{"key": key.replace("_claims", ""), "label": label, "value": now.get(key, 0)}
+                   for key, label in Q.STATUS_DONUT],
+        "amounts": [{"key": key, "label": label, "value": now.get(key, 0)} for key, label in Q.AMOUNT_FLOW],
         "query_time_ms": round((time.perf_counter() - start) * 1000),
     }
     return _store(cache_key, response)

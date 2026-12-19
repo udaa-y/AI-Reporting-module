@@ -768,6 +768,31 @@ templates:
     chart: {type: grouped_bar, x: Branch, y: [ReceivedAED, DeniedAED]}
     followups: [ins_received_by_branch_month, ins_received_total]
 
+  - id: ins_received_for_submitted_claims
+    scope: [remittance, submissions]
+    questions:
+    - "received for claims submitted {period}"
+    - "how much have we received for claims submitted {period}"
+    - "how many claims submitted {period} have been paid"
+    - "payment status of claims submitted {period}"
+    sql: |
+      WITH c AS (
+          SELECT s.claim_id, MAX(s.amount) AS claimed,
+                 SUM(CASE WHEN r.denied = 0 THEN r.amount ELSE 0 END) AS received,
+                 MAX(CASE WHEN r.denied = 0 THEN 1 ELSE 0 END) AS paid
+          FROM vw_Ins_Submissions s
+          LEFT JOIN vw_Ins_Remittance r ON r.claim_id = s.claim_id
+          WHERE s.dt >= {date_from} AND s.dt < {date_to} {insurer_filter}
+          GROUP BY s.claim_id
+      )
+      SELECT COUNT(*) AS ClaimsSubmitted, SUM(paid) AS ClaimsPaid, SUM(claimed) AS ClaimedAED,
+             SUM(received) AS ReceivedAED
+      FROM c
+    insurer: s.company_id
+    defaults: {period: this month}
+    chart: {type: stat, y: [ClaimsSubmitted, ClaimsPaid, ReceivedAED]}
+    followups: [ins_received_total, ins_received_by_company]
+
   # ── DENIALS (section: denials) — remittance date, latest record of each service line ────────────
   - id: ins_denial_rate
     scope: denials
