@@ -12,8 +12,8 @@ columns:
 - name: claim_id
   type: varchar
   IS_NULLABLE: 'YES'
-  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
-    resubmissions and remittance.
+  description: The claim reference. The same claim_id links the insurance views (submissions, resubmissions, remittance,
+    pending claims).
 - name: branch_id
   type: int
   IS_NULLABLE: 'YES'

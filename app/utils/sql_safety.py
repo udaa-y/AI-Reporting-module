@@ -282,3 +282,30 @@ def add_branch_dimension(sql: str, rules: Dict[str, dict]) -> str:
     if select.args.get("order"):
         select.args["order"].set("expressions", [branch.copy()] + select.args["order"].expressions)
     return select.sql(dialect="tsql")
+
+# ── Column check (AI-written SQL) ─────────────────────────────────────────────
+
+def unknown_columns(sql: str, columns_by_table: Dict[str, Set[str]]) -> list:
+    """
+    Columns used as  alias.Column  that the table's YAML does not list, e.g. ["a.VisitDat (appointment)"].
+    Only qualified columns of real tables are checked (CTE / sub-query columns and
+    unqualified names are left to SQL Server), so this never rejects valid SQL that the
+    YAML describes. Tables without a column list are not checked.
+    """
+    tree = sqlglot.parse_one(sql, read="tsql")
+    ctes = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    aliases: Dict[str, str] = {}
+    for t in tree.find_all(exp.Table):
+        name = (t.name or "").lower()
+        if name and not (name in ctes and not t.args.get("db")):
+            aliases[t.alias_or_name.lower()] = name
+    problems = set()
+    for col in tree.find_all(exp.Column):
+        qualifier = (col.table or "").lower()
+        if not qualifier or qualifier not in aliases or isinstance(col.this, exp.Star):
+            continue
+        table = aliases[qualifier]
+        known = columns_by_table.get(table)
+        if known and col.name and col.name.lower() not in known:
+            problems.add(f"{col.table}.{col.name} ({table})")
+    return sorted(problems)

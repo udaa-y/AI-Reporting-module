@@ -12,8 +12,7 @@ columns:
 - name: claim_id
   type: varchar
   IS_NULLABLE: 'YES'
-  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
-    resubmissions and remittance.
+  description: The bill number (ServiceBill Id as text) — NOT a claim reference; do not join it to claims.
 - name: branch_id
   type: int
   IS_NULLABLE: 'YES'
@@ -45,7 +44,7 @@ columns:
 - name: amount
   type: decimal
   IS_NULLABLE: 'YES'
-  description: Net amount of the bill in AED (ServiceBill.NetAmount).
+  description: Net amount of the bill in AED.
 - name: patient_id
   type: int
   IS_NULLABLE: 'YES'

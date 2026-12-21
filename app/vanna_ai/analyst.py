@@ -15,6 +15,7 @@ asking twice costs nothing.
 
 import hashlib
 import json
+import re
 import logging
 import threading
 import time
@@ -131,6 +132,45 @@ def _cache_key(question: str, sql: str, rows: List[dict]) -> str:
     return h.hexdigest()
 
 
+# ── Personal data never leaves the server ─────────────────────────────────────
+# Text values in patient-identifying columns are swapped for stand-ins ("[Patient 3]")
+# before anything is sent to the AI, and swapped back in its reply. Doctors, insurers,
+# services and branches are business data and are sent as they are.
+_PERSONAL_COL = re.compile(
+    r"patient|file.?(no|num)|mrn|phone|mobile|email|emirates|passport|birth|\bdob\b|member|"
+    r"policy|national.?id|address|guardian|contact", re.I)
+_NOT_PERSONAL_COL = re.compile(r"type|status|count|share|pct|percent|gender|nationality|age|amount|aed|"
+                               r"total|days|rate|visits|patients\b", re.I)
+
+
+def mask_personal_data(columns, rows):
+    """(rows with stand-ins, function that puts the real values back into any result)."""
+    cols = [c for c in columns if _PERSONAL_COL.search(str(c)) and not _NOT_PERSONAL_COL.search(str(c))]
+    if not cols or not settings.vanna_mask_personal_data:
+        return rows, (lambda obj: obj)
+    tokens, back, counts = {}, {}, {}
+
+    def stand_in(col, value):
+        key = (col, value)
+        if key not in tokens:
+            counts[col] = counts.get(col, 0) + 1
+            label = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(col)).replace("_", " ").strip().title()
+            tokens[key] = f"[{label} {counts[col]}]"
+            back[tokens[key]] = str(value)
+        return tokens[key]
+
+    masked = [{**r, **{c: stand_in(c, r[c]) for c in cols if isinstance(r.get(c), str) and r.get(c).strip()}}
+              for r in rows]
+
+    def unmask(obj):
+        text = json.dumps(obj, default=str)
+        for token, value in back.items():
+            text = text.replace(token, json.dumps(value)[1:-1])
+        return json.loads(text)
+
+    return masked, unmask
+
+
 def generate_analysis(question: str, sql: str, columns: List[str],
                       rows: List[Dict[str, Any]], tables: List[str] = None) -> Dict[str, Any]:
     """Full analysis for one result set. Never raises; degrades to computed findings."""
@@ -141,6 +181,7 @@ def generate_analysis(question: str, sql: str, columns: List[str],
             return {**_cache[key], "cached": True}
 
     start = time.perf_counter()
+    rows, unmask = mask_personal_data(columns, rows)      # stand-ins for patient-identifying values
     stats = analyze(columns, rows)
     findings = "\n".join(stats["facts"]) or "No additional statistics apply to this result."
     result: Dict[str, Any] = {
@@ -158,7 +199,7 @@ def generate_analysis(question: str, sql: str, columns: List[str],
     if vn is None:
         result.update(engine="computed", analysis=_fallback(findings, rows, columns),
                       error="Vanna is disabled or unavailable.")
-        return result
+        return unmask(result)
 
     try:
         context = context_for(question, tables)
@@ -181,6 +222,7 @@ def generate_analysis(question: str, sql: str, columns: List[str],
         logger.warning("[Vanna Analyst] Follow-ups / chart choice failed: %s", str(exc)[:200])
 
     result["processing_time_ms"] = round((time.perf_counter() - start) * 1000)
+    result = unmask(result)
     if not result["error"]:
         with _cache_lock:
             _cache[key] = result

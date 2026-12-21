@@ -2,8 +2,8 @@
 version: v1
 table: vw_Ins_Resubmissions
 schema_name: dbo
-description: 'Claims RESUBMITTED to the insurance portal after a denial: one row per resubmission (view over EClaim_Resubmission).
-  Date = resubmission date.'
+description: 'Claims RESUBMITTED to the insurance portal after a denial: one row per resubmission. Date = resubmission
+  date.'
 columns:
 - name: dt
   type: date
@@ -12,8 +12,8 @@ columns:
 - name: claim_id
   type: varchar
   IS_NULLABLE: 'YES'
-  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
-    resubmissions and remittance.
+  description: The claim reference. The same claim_id links the insurance views (submissions, resubmissions, remittance,
+    pending claims).
 - name: branch_id
   type: int
   IS_NULLABLE: 'YES'

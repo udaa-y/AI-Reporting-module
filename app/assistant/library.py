@@ -547,10 +547,8 @@ class Library:
         )
 
     # Matching -----------------------------------------------------------------
-    def match(self, question: str, scope: str, can_compare_branches: bool,
-              today: Optional[dt.date] = None) -> Tuple[Optional[Match], List[Match]]:
-        """(confident match or None, 'did you mean' suggestions)."""
-        today = today or dt.date.today()
+    def _strip(self, question: str, today: dt.date):
+        """(words to match, period, top-N, insurer) — the slot values taken out of the question."""
         insurer_hit = self.find_insurer(question)
         text = question
         if insurer_hit:      # "…for Daman": the name is a filter, not a word to match
@@ -567,7 +565,13 @@ class Library:
         text = _SECOND_PERIOD.sub(" previous ", text)
         # "in my branch" adds nothing: answers are always limited to the user's branch.
         text = _OWN_BRANCH.sub(" ", text)
-        q_terms = terms(text)
+        return terms(text), found, top, insurer
+
+    def match(self, question: str, scope: str, can_compare_branches: bool,
+              today: Optional[dt.date] = None) -> Tuple[Optional[Match], List[Match]]:
+        """(confident match or None, 'did you mean' suggestions)."""
+        today = today or dt.date.today()
+        q_terms, found, top, insurer = self._strip(question, today)
         if not q_terms:
             return None, []
 
@@ -602,6 +606,42 @@ class Library:
             seen.add(m.template.id)
             suggestions.append(m)
         return best, suggestions[:3]
+
+    def examples_for(self, question: str, scope: str, limit: int = 3,
+                     today: Optional[dt.date] = None) -> List[dict]:
+        """
+        The saved questions of this section closest to `question` (same synonym-aware
+        matching as above), with their SQL filled in for the question's own period,
+        top-N and insurer — few-shot examples for the AI when no template fits exactly.
+        Branch-comparison templates are only used when the question is about branches.
+        """
+        today = today or dt.date.today()
+        q_terms, found, top, insurer = self._strip(question, today)
+        if not q_terms:
+            return []
+        about_branches = "branch" in q_terms
+        scored = []
+        for t in self.templates():
+            if not t.questions or ("*" not in t.scopes and scope not in t.scopes):
+                continue
+            if t.branch_compare and not about_branches:
+                continue
+            score = max(sum(_coverage(q_terms, terms(p))) / 2 for p in t.questions)
+            if score <= 0:
+                continue
+            params, _ = self._params(t, found, top, today)
+            if params is None:
+                continue
+            if insurer and t.insurer:
+                params["insurer"] = insurer
+            try:
+                sql = render_sql(t, params)
+            except ValueError:
+                continue
+            scored.append((score, {"question": render_question(t.questions[0], params), "sql": sql,
+                                   "tables_used": [], "template_id": t.id}))
+        scored.sort(key=lambda x: -x[0])
+        return [ex for _, ex in scored[:limit]]
 
     def _params(self, t: Template, found, top, today) -> Tuple[Optional[Dict[str, Any]], bool]:
         """Slot values for a template, and whether the question fits it exactly."""

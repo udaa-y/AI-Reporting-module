@@ -98,6 +98,7 @@ class Settings(BaseSettings):
     vanna_review_min_confidence: float = 0.75   # Only an "incorrect" verdict at/above this triggers a retry
     vanna_analysis_max_tokens: int = 900
     vanna_analysis_sample_rows: int = 15    # Raw rows shown to the LLM (0 = send only computed aggregates)
+    vanna_mask_personal_data: bool = True   # Explain: patient names / file no. / phone… are replaced before sending to the AI
     vanna_learned_examples_path: str = "./semantic/few_shots/learned_examples.yaml"
     inline_insights: bool = False           # True = old behaviour: narrative generated inside /query (slower)
 

@@ -16,6 +16,7 @@ This node builds a rich, context-grounded prompt from:
 On retry (self-correction flow), the previous error is also included.
 """
 
+import datetime as dt
 import logging
 from typing import Optional
 
@@ -73,6 +74,9 @@ def _format_schema_context(tables: list) -> str:
         tdesc = (t.get("description") or "").strip()
         if tdesc and not tdesc.startswith(f"Table {tname} in"):
             lines.append(f"  Description: {tdesc}")
+        notes = " ".join(str(t.get("business_notes") or "").split())
+        if notes and not notes.startswith("Add domain-specific notes"):
+            lines.append(f"  Rules: {notes}")
         cols_parts = []
         for col in t.get("columns", []):
             cname = col.get("name") or col.get("COLUMN_NAME", "")
@@ -114,11 +118,66 @@ def _format_approved_joins(joins: list) -> str:
 
     lines = []
     for j in joins:
+        notes = " ".join(str(j.get("notes") or "").split())
         lines.append(
             f"  {j.get('from_table')} → {j.get('to_table')}: "
             f"{j.get('join_type', 'INNER JOIN')} ON {j.get('condition')}"
+            + (f"   -- {notes}" if notes else "")
         )
     return "\n".join(lines)
+
+
+MAX_KNOWLEDGE_CHARS = 4000      # vocabulary + documentation sent with each question
+
+
+def _business_knowledge(scope_tables=None) -> str:
+    """
+    semantic/synonyms/*.yaml (vocabulary) + semantic/documentation/*.md (domain notes).
+    For an Ask AI section, lines that name a table outside the section are left out, so the
+    AI is never pointed at tables it may not use.
+    """
+    import re
+    from app.semantic.retriever import get_retriever
+    loader = get_retriever()._loader
+    parts = []
+    try:
+        vocab = {k: v for k, v in (loader.load_synonyms() or {}).items() if k and v}
+        if vocab:
+            parts.append("Vocabulary: " + "; ".join(f"'{k}' means '{v}'" for k, v in vocab.items()))
+        docs = loader.load_documentation()
+        if scope_tables:
+            allowed = {t.lower() for t in scope_tables}
+            others = [t["table_name"] for t in loader.load_all_tables() if t["table_name"].lower() not in allowed]
+            outside = re.compile(r"\b(" + "|".join(map(re.escape, others)) + r")\b", re.I) if others else None
+            docs = ["\n".join(line for line in d.splitlines() if not (outside and outside.search(line)))
+                    for d in docs]
+        parts += docs
+    except Exception as exc:                       # never block SQL generation on this
+        logger.warning("[Node 4] Could not load vocabulary / documentation: %s", exc)
+    text = "\n\n".join(p.strip() for p in parts if p and p.strip())
+    return text[:MAX_KNOWLEDGE_CHARS] if text else "None."
+
+
+def _date_guidance(question: str, today: Optional[dt.date] = None) -> str:
+    """
+    The question's period worked out in Python (same rules as the saved questions), so the
+    AI writes exact dates instead of its own GETDATE() arithmetic.
+    """
+    from app.assistant.library import parse_period
+    today = today or dt.date.today()
+    found = parse_period(question, today)
+    if found:
+        p = found[0]
+        prev_from, prev_to = p.previous()
+        return (f"today is {today.isoformat()}. The question's period \"{p.label}\" = "
+                f">= '{p.start.isoformat()}' AND < '{p.end.isoformat()}'. If it also asks for the "
+                f"previous period, that is >= '{prev_from.isoformat()}' AND < '{prev_to.isoformat()}'.")
+    m = parse_period("this month", today)[0]
+    return (f"today is {today.isoformat()}. The question names no period: for counts or amounts of "
+            f"events (visits, claims, bills, payments, denials…) use this month = "
+            f">= '{m.start.isoformat()}' AND < '{m.end.isoformat()}'. For the current state "
+            f"(pending claims, active policies, registered patients…) or when it says "
+            f"'overall' / 'all time', do not filter by date.")
 
 
 def _format_few_shots(examples: list) -> str:
@@ -157,6 +216,7 @@ def sql_generator_node(state: QueryAgentState) -> QueryAgentState:
     semantic_ctx = _format_semantic_definitions(state.get("semantic_definitions", []))
     joins_ctx = _format_approved_joins(state.get("approved_joins", []))
     few_shots_ctx = _format_few_shots(state.get("few_shot_examples", []))
+    date_ctx = _date_guidance(enriched_query)        # includes clarification answers ("This year")
 
     llm = get_sql_llm()
 
@@ -168,8 +228,9 @@ def sql_generator_node(state: QueryAgentState) -> QueryAgentState:
             schema_context=schema_ctx,
             approved_joins=joins_ctx,
             few_shot_examples=few_shots_ctx,
+            business_knowledge=_business_knowledge(state.get("scope_tables")),
         )
-        user_msg = SQL_GENERATION_USER_PROMPT.format(enriched_query=enriched_query)
+        user_msg = SQL_GENERATION_USER_PROMPT.format(enriched_query=enriched_query, date_guidance=date_ctx)
 
     # ── Retry: correction mode (fed with DB error) ───────────────────────────
     else:
@@ -184,6 +245,7 @@ def sql_generator_node(state: QueryAgentState) -> QueryAgentState:
             failed_sql=previous_sql or "",
             db_error=last_error,
             enriched_query=enriched_query,
+            date_guidance=date_ctx,
         )
 
     messages = [

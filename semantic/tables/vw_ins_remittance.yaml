@@ -13,8 +13,8 @@ columns:
 - name: claim_id
   type: varchar
   IS_NULLABLE: 'YES'
-  description: The claim reference (EClaim_Submission.ClaimId = Remittance.RemittanceId). Use it to link submissions,
-    resubmissions and remittance.
+  description: The claim reference. The same claim_id links the insurance views (submissions, resubmissions, remittance,
+    pending claims).
 - name: branch_id
   type: int
   IS_NULLABLE: 'YES'
@@ -62,11 +62,11 @@ columns:
 - name: denial_code
   type: varchar
   IS_NULLABLE: 'YES'
-  description: Denial code of the line (DenialMaster.DenialCode); NULL when paid.
+  description: Denial code of the line; NULL when paid.
 - name: denial_reason
   type: varchar
   IS_NULLABLE: 'YES'
-  description: Denial reason text (DenialMaster.DenialDescription).
+  description: Denial reason text.
 - name: service_code
   type: varchar
   IS_NULLABLE: 'YES'
@@ -74,7 +74,7 @@ columns:
 - name: service_name
   type: varchar
   IS_NULLABLE: 'YES'
-  description: Service name for the code (from ServicePrescription).
+  description: Service name for the code.
 - name: settlement_date
   type: date
   IS_NULLABLE: 'YES'

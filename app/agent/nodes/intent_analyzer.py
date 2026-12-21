@@ -159,6 +159,19 @@ def intent_analyzer_node(state: QueryAgentState) -> QueryAgentState:
     if not tables_for_prompt:
         from app.semantic.retriever import get_retriever
         tables_for_prompt = get_retriever()._loader.load_all_tables()
+        # Ask AI: only the chosen section's tables (fewer tokens, no look-alike tables
+        # from other sections making a clear question look ambiguous).
+        scope_tables = {t.lower() for t in state.get("scope_tables") or []}
+        if scope_tables:
+            tables_for_prompt = [t for t in tables_for_prompt if t["table_name"].lower() in scope_tables]
+    section = "All data"
+    if state.get("scope_key"):
+        try:
+            from app.assistant.scopes import get_scope
+            sc = get_scope(state["scope_key"])
+            section = f"{sc.label} — {sc.description}"
+        except KeyError:
+            pass
 
     table_list_str = _format_table_list(tables_for_prompt)
     metric_list_str = _format_metric_list(
@@ -174,6 +187,7 @@ def intent_analyzer_node(state: QueryAgentState) -> QueryAgentState:
 
     result: IntentAnalysisResult = chain.invoke({
         "table_list": table_list_str,
+        "section": section,
         "metric_list": metric_list_str,
         "user_query": state["raw_query"],
     })

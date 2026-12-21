@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _scoped_context(retriever, query: str, scope_tables: List[str]):
+def _scoped_context(retriever, query: str, scope_tables: List[str], scope_key: str = None):
     """Tables, metrics and few-shot examples restricted to an Ask AI section."""
     import re
 
@@ -53,7 +53,13 @@ def _scoped_context(retriever, query: str, scope_tables: List[str]):
         used = {n.lower() for n in names if re.search(rf"\b{re.escape(n)}\b", sql, re.I)}
         return bool(used) and used <= allowed
 
-    candidates = loader.load_few_shots(query, top_k=50)
+    # Closest saved questions of this section (synonym-aware, like the query library), with
+    # their SQL filled in for THIS question's period / top-N / insurer. Falls back to plain
+    # word overlap when the section has no saved questions.
+    from app.assistant.library import get_library
+    candidates = get_library().examples_for(query, scope_key, limit=6) if scope_key else []
+    if not candidates:
+        candidates = loader.load_few_shots(query, top_k=50)
     few_shots = [ex for ex in candidates if stays_in_scope(ex.get("sql", ""))][:3]
     return tables, metrics, few_shots
 
@@ -76,7 +82,8 @@ def context_retriever_node(state: QueryAgentState) -> QueryAgentState:
         if scope_tables:
             # Ask AI section chosen: use exactly its tables (few, so all of them),
             # and only metrics / examples that stay inside those tables.
-            tables, metrics, few_shots = _scoped_context(retriever, query, scope_tables)
+            tables, metrics, few_shots = _scoped_context(retriever, query, scope_tables,
+                                                         state.get("scope_key"))
         else:
             tables: List[RetrievedTable] = retriever.retrieve_tables(query)
             metrics: List[SemanticDefinition] = retriever.retrieve_metrics(query)

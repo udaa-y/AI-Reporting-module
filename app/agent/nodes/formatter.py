@@ -106,7 +106,8 @@ def error_formatter_node(state: QueryAgentState) -> QueryAgentState:
 
     # Build a user-friendly explanation
     if state.get("intent_status") == "irrelevant":
-        user_message = (
+        # The intent check explains why (e.g. "billing data is in the Billing section").
+        user_message = (state.get("clarification_question") or "").strip() or (
             "This query doesn't appear to be related to your business data. "
             "Please ask a data analytics question."
         )

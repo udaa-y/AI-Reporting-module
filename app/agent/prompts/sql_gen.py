@@ -4,11 +4,12 @@ app/agent/prompts/sql_gen.py
 Prompt templates for Node 4 — SQL Generator.
 
 The prompt is assembled dynamically from:
-  - Retrieved table schemas (from Qdrant RAG)
+  - The section's table schemas, with each table's business rules (semantic/tables/*.yaml)
   - YAML semantic definitions (business metrics)
-  - Approved join paths
-  - Few-shot examples (verified past Q→SQL pairs)
-  - The enriched user query (with clarifications applied)
+  - Approved join paths with their notes (semantic/joins/approved_joins.yaml)
+  - Business vocabulary and domain notes (semantic/synonyms, semantic/documentation)
+  - The closest saved questions of the section with their SQL (semantic/few_shots/*.yaml)
+  - The enriched user query, with its date range worked out in Python
 """
 
 SQL_GENERATION_SYSTEM_PROMPT = """\
@@ -33,6 +34,14 @@ STRICT RULES (non-negotiable):
   8. Format the SQL cleanly with proper indentation.
   9. Do NOT add explanatory comments inside the SQL — return only
      the raw query.
+ 10. Follow every table's "Rules" in AVAILABLE SCHEMA exactly — they define how
+     amounts, counts and statuses are calculated (e.g. which rows count as paid).
+ 11. Use the DATE RANGE given with the request exactly as written:
+     date_column >= 'start' AND date_column < 'end' (the end date is exclusive).
+     Weeks start on Monday.
+ 12. When joining a one-to-many table (e.g. remittance lines to claims), aggregate
+     it per key first, so rows are not counted twice.
+ 13. Show names (company, doctor, patient, branch), never internal Id columns.
 
 ──────────────────────────────────────────────────────────────────
 BUSINESS METRIC DEFINITIONS (apply exactly as defined):
@@ -50,7 +59,13 @@ APPROVED JOIN PATHS (ONLY use these join conditions):
 {approved_joins}
 
 ──────────────────────────────────────────────────────────────────
-VERIFIED EXAMPLES (few-shot reference):
+BUSINESS VOCABULARY AND DOMAIN NOTES:
+──────────────────────────────────────────────────────────────────
+{business_knowledge}
+
+──────────────────────────────────────────────────────────────────
+VERIFIED EXAMPLES (closest saved questions; their SQL is correct —
+reuse their tables, joins, filters and calculations wherever they fit):
 ──────────────────────────────────────────────────────────────────
 {few_shot_examples}
 """
@@ -59,6 +74,8 @@ SQL_GENERATION_USER_PROMPT = """\
 Generate a T-SQL SELECT query for the following request:
 
 "{enriched_query}"
+
+DATE RANGE: {date_guidance}
 
 Return ONLY the raw T-SQL query with no markdown, no explanation,
 no code fences. Just the SQL.
@@ -76,6 +93,7 @@ STRICT RULES:
   - Only SELECT statements allowed.
   - Only use tables and columns from AVAILABLE SCHEMA.
   - Only use approved join conditions.
+  - Follow every table's "Rules" in AVAILABLE SCHEMA exactly.
   - Fix EXACTLY the issue described in the error.
   - For data type or conversion issues (e.g. incompatible types, conversion failures,
     date string mismatches), use explicit T-SQL conversion functions:
@@ -103,6 +121,7 @@ Database error:
 {db_error}
 
 Original user request: "{enriched_query}"
+DATE RANGE: {date_guidance}
 
 Fix the query and return ONLY the corrected raw T-SQL.
 """

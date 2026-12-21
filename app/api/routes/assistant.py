@@ -142,6 +142,8 @@ def _run(graph_input, config: dict, question: str, scope_key: str, show_detail: 
     return content, {
         "status": "success",
         "source": "llm",
+        # The period the SQL was given (worked out in Python, see sql_generator._date_guidance).
+        "period_label": (lambda f: f[0].label if f else None)(parse_period(question)),
         "scope": scope_key,
         "question": final.get("user_query") or question,
         "sql": final.get("generated_sql"),
