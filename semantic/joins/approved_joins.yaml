@@ -270,3 +270,12 @@ approved_joins:
     aliases: {vw_Ins_Submissions: "s", Patient: "p"}
     notes: "Patient details of a submitted claim."
 
+  - from_table: InsuranceCompany
+    to_table: Remittance
+    join_type: LEFT JOIN
+    condition: "ic.Network = r.Network"
+    aliases: {InsuranceCompany: "ic", Remittance: "r"}
+    notes: "This is for matching the insurance company network with the remittance network. This connection allows you to get the remittance details for each insurance company based on their network. Use this connection to get the remittance details for each insurance company based on their network."
+
+       
+

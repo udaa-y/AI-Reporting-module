@@ -39,6 +39,11 @@ columns:
   type: int
   IS_NULLABLE: 'YES'
   description: This is the internal identifier for the diagnosis. Column TPS_Id
+- name: Network
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This is the network for the insurance company. Column Network
+
 
 
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

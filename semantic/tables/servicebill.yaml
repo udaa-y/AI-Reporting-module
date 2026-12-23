@@ -52,6 +52,16 @@ columns:
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)  
 
+- name: WriteoffReason
+  type: varchar
+  IS_NULLABLE: 'YES'
+  description: This is the reason for write-off for the service bill. It indicates the reason why the service bill or a particular amount in the bill was written off. Column WriteoffReason
+
+- name: WriteoffAmount
+  type: decimal
+  IS_NULLABLE: 'YES'
+  description: This is the amount that was written off for the service bill. Column WriteoffAmount
+
 branch_column: BranchId             
 
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

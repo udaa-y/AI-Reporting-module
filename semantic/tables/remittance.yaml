@@ -48,9 +48,9 @@ columns:
   IS_NULLABLE: 'YES'
   description: this is the quantity for the procedure or service that was performed. If a medicine is administered, this would be the quantity of the drug that was administered. Column Quantity 
 - name: Net
-  type: varchar
+  type: decimal
   IS_NULLABLE: 'YES'
-  description: this is the net amount for the procedure or service that was performed. If a medicine is administered, this would be the net amount for the drug that was administered. Column Net  
+  description: this is the net amount for the procedure or service that is claimed to the insurance company. If a medicine is administered, this would be the net amount for the drug that was administered. Column Net  
 - name: ClinicianLicense
   type: varchar
   IS_NULLABLE: 'YES'
@@ -63,6 +63,14 @@ columns:
   type: int
   IS_NULLABLE: 'YES'
   description: Branch where this record belongs (BranchMaster.BranchId)  
+- name: PaymentAmount
+  type: decimal   
+  IS_NULLABLE: 'YES'
+  description: The amount of payment made for the remittance.This amount is confirm by the insurance company that would be paid. Column PaymentAmount
+- name: Network
+  type: varchar   
+  IS_NULLABLE: 'YES'
+  description: This is the network for the insurance company that sent the remittance. This value comes from the InsuranceCompany table from the column 'Network'. Column Network
 
 branch_column: BranchId             
 
