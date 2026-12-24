@@ -1,4 +1,4 @@
-import { LayoutDashboard, Receipt, ShieldCheck } from "lucide-react";
+import { FileBarChart, LayoutDashboard, ShieldCheck } from "lucide-react";
 
 /**
  * Main menu: one entry per module.
@@ -11,7 +11,7 @@ import { LayoutDashboard, Receipt, ShieldCheck } from "lucide-react";
 export const NAV_ITEMS = [
   { to: "/", label: "Home", icon: LayoutDashboard, end: true },
   { to: "/insurance", label: "Insurance", icon: ShieldCheck, roles: ["superadmin", "admin"] },
-  { to: "/billing", label: "Billing", icon: Receipt, soon: true },
+  { to: "/reports", label: "Reports", icon: FileBarChart },          // every login; each report has its own ROLES in the backend
 ];
 
 /** Whether a user may see/open a menu item. */

@@ -6,6 +6,7 @@ import { canOpen, navItemFor } from "./components/layout/navItems.js";
 import HomePage from "./pages/HomePage.jsx";
 import InsurancePage from "./pages/InsurancePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import ReportsPage from "./pages/ReportsPage.jsx";
 import { BranchProvider } from "./branch/BranchContext.jsx";
 
 /** Opens a module page only for the roles its menu item allows (navItems.js); others go Home. */
@@ -31,6 +32,7 @@ export default function App() {
           >
             <Route index element={<HomePage />} />
             <Route path="insurance" element={<ModuleRoute path="/insurance"><InsurancePage /></ModuleRoute>} />
+            <Route path="reports" element={<ModuleRoute path="/reports"><ReportsPage /></ModuleRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

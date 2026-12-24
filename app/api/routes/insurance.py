@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import bindparam, text
 
 from app.api.routes.dashboard import comparison_range
@@ -586,3 +586,96 @@ async def export(fmt: Literal["xlsx", "pdf"], req: ExportRequest, user: CurrentU
         media = "application/pdf"
     return Response(content, media_type=media, headers={
         "Content-Disposition": f'attachment; filename="insurance-report-{stamp}.{fmt}"'})
+
+
+# ══ Reports page (Ageing report, …) ═══════════════════════════════════════════
+# One set of routes for EVERY report; each report's own logic is in
+# app/report_controller/<report>.py and its Excel / PDF layout in app/report_export/<report>.py.
+#
+#   GET  /api/reports                          reports this login may open (the report menu)
+#   POST /api/reports/{report}                 run a report → data for the screen at one drill level
+#   POST /api/reports/{report}/export/{xlsx|pdf}
+#
+# Access: every report has ROLES in its file (None = every login). Admin and staff are
+# always held to their own branch (resolve_branch), same as the Insurance page.
+
+from app import report_controller as reports           # noqa: E402
+
+reports_router = APIRouter(prefix="/api/reports", tags=["Reports"])
+
+
+class ReportRequest(BaseModel):
+    params: Dict[str, Any] = Field(default_factory=dict, description="The report's filters (see its Params)")
+    drill: Dict[str, Any] = Field(default_factory=dict, description="Drill level, e.g. {company, network}")
+    page: int = Field(1, ge=1)
+    page_size: int = Field(25, ge=1, le=500)
+
+
+class ReportExportRequest(ReportRequest):
+    branch_label: str = ""
+    images: Dict[str, str] = Field(default_factory=dict, description="{chart: PNG data URL}")
+
+
+def _report_params(report, req: ReportRequest, user: CurrentUser):
+    raw = dict(req.params)
+    raw["branch_id"] = resolve_branch(user, raw.get("branch_id"))
+    try:
+        params = report.Params(**raw)
+        params.check()
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise HTTPException(400, f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}")
+    except ValueError as exc:                # the report's own check()
+        raise HTTPException(400, str(exc))
+    return params
+
+
+async def _report_data(report, params) -> dict:
+    """The SP's data, reused for 5 minutes (drilling down and exporting do not re-run the SP)."""
+    key = f"report:{report.KEY}:" + params.model_dump_json()
+    hit = _cached(key)
+    if hit is not None:
+        return hit
+    try:
+        data = await run_in_threadpool(report.run, params)
+    except Exception as exc:
+        logger.exception("[Reports] %s failed: %s", report.KEY, exc)
+        reason = str(getattr(exc, "orig", exc)).splitlines()[0][:300]
+        raise HTTPException(503, f"Could not load the {report.TITLE}: {reason}")
+    return _store(key, data)
+
+
+@reports_router.get("")
+async def report_menu(user: CurrentUser = Depends(require_user)):
+    return {"reports": reports.report_menu(user)}
+
+
+@reports_router.post("/{report_key}")
+async def run_report(report_key: str, req: ReportRequest, user: CurrentUser = Depends(require_user)):
+    report = reports.get_report(report_key, user)
+    params = _report_params(report, req, user)
+    data = await _report_data(report, params)
+    return report.view(data, req.drill, req.page, req.page_size)
+
+
+@reports_router.post("/{report_key}/export/{fmt}")
+async def export_report(report_key: str, fmt: Literal["xlsx", "pdf"], req: ReportExportRequest,
+                        user: CurrentUser = Depends(require_user)):
+    from app.report_export import build
+
+    report = reports.get_report(report_key, user)
+    params = _report_params(report, req, user)
+    data = await _report_data(report, params)
+    context = {
+        "report": report, "params": params, "data": data, "drill": req.drill,
+        "title": report.TITLE,
+        "branch": req.branch_label or ("All branches" if params.branch_id is None else f"Branch {params.branch_id}"),
+        "generated_by": user.display_name,
+        "images": req.images,
+    }
+    content = await run_in_threadpool(build, report.KEY, fmt, context)
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M")
+    media = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if fmt == "xlsx"
+             else "application/pdf")
+    return Response(content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{report.KEY}-report-{stamp}.{fmt}"'})

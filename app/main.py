@@ -24,7 +24,7 @@ from app.api.routes.query import router as query_router
 from app.api.routes.vanna import router as vanna_router
 from app.config import get_settings
 from app.security.auth import require_superadmin, require_user
-from app.api.routes.insurance import router as insurance_router
+from app.api.routes.insurance import reports_router, router as insurance_router
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 
@@ -132,6 +132,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router, dependencies=signed_in)
     app.include_router(appointment_charts_router, dependencies=signed_in)
     app.include_router(insurance_router, dependencies=signed_in)
+    app.include_router(reports_router, dependencies=signed_in)                # Reports page
     app.include_router(assistant_router)                                # checks login per endpoint
     app.include_router(vanna_router, dependencies=[Depends(require_superadmin)])
 

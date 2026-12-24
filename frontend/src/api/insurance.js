@@ -31,9 +31,13 @@ export const fetchInsuranceCompanies = (q, { signal } = {}) =>
   apiPost("/api/insurance/companies", body(q), { signal });
 
 /** Downloads the Excel / PDF report (format: "xlsx" | "pdf"). */
-export async function downloadInsuranceReport(format, payload) {
+export const downloadInsuranceReport = (format, payload) =>
+  downloadFile(`/api/insurance/export/${format}`, payload, `insurance-report.${format}`);
+
+/** POSTs `payload` and saves the file the server sends back. */
+async function downloadFile(path, payload, fallbackName) {
   const base = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-  const response = await fetch(`${base}/api/insurance/export/${format}`, {
+  const response = await fetch(`${base}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -42,8 +46,7 @@ export async function downloadInsuranceReport(format, payload) {
     const detail = await response.json().then((b) => b?.detail).catch(() => null);
     throw new Error(typeof detail === "string" ? detail : `Export failed (${response.status})`);
   }
-  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "")?.[1]
-    || `insurance-report.${format}`;
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "")?.[1] || fallbackName;
   const url = URL.createObjectURL(await response.blob());
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.appendChild(a);
@@ -51,3 +54,16 @@ export async function downloadInsuranceReport(format, payload) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// ── Reports page (app/api/routes/insurance.py → /api/reports, logic in app/report_controller/) ──
+
+/** Reports this login may open: { reports: [{ key, title, description }] } */
+export const fetchReports = ({ signal } = {}) => apiGet("/api/reports", {}, { signal });
+
+/** Runs a report at one drill level. params = the report's filters; drill e.g. { company, network }. */
+export const runReport = (key, { params, drill = {}, page = 1, pageSize = 25 }, { signal } = {}) =>
+  apiPost(`/api/reports/${key}`, { params, drill, page, page_size: pageSize }, { signal });
+
+/** Excel / PDF of a report. payload: { params, drill, branch_label, images } */
+export const downloadReport = (key, format, payload) =>
+  downloadFile(`/api/reports/${key}/export/${format}`, payload, `${key}-report.${format}`);
