@@ -98,6 +98,8 @@ export default function AgeingReport({ report, sidebar }) {
                 subtitle={`Pending claims first submitted ${formatRange(range.from, range.to)} · aged as of ${asOfText}`}>
         <div className="rep-hero-controls">
           
+          
+          <DateRangeFilter value={range} onChange={setRange} />
           <label className="rep-asof" title="Claims are aged on this date (empty = today)">
             <CalendarClock size={16} aria-hidden="true" />
             <span>As of</span>
@@ -108,7 +110,6 @@ export default function AgeingReport({ report, sidebar }) {
               </button>
             )}
           </label>
-          <DateRangeFilter value={range} onChange={setRange} />
         </div>
       </PageHero>
 

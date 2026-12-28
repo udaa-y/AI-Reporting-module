@@ -260,6 +260,7 @@ BEGIN
         ,DeniedServices       AS [Denied Services]
         ,PendingDays          AS [Pending Days]
         ,AGE                  AS [AGE]
+        ,BranchId             AS [Branch Id]
   FROM #PPending
   ORDER BY [S.No.];
 END
