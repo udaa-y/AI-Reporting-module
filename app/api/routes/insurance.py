@@ -175,9 +175,9 @@ def _where(q: InsuranceQuery, date_from: dt.date, date_to: dt.date) -> Tuple[str
             name = f"f_{key}"
             params[name] = real
             expanding.append(name)
-            parts.append(f"{dim.value_sql} IN :{name}")
+            parts.append(dim.filter_sql.format(param=name) if dim.filter_sql else f"{dim.value_sql} IN :{name}")
         if Q.NULL_TOKEN in values:
-            parts.append(f"{dim.value_sql} IS NULL")
+            parts.append(dim.null_sql or f"{dim.value_sql} IS NULL")
         clauses.append("(" + " OR ".join(parts) + ")")
     return " AND ".join(clauses), params, expanding, joins
 
@@ -290,7 +290,8 @@ async def meta(branch_id: Optional[int] = Query(None), user: CurrentUser = Depen
         for k in filter_keys))
 
     def options(rows):
-        opts = [{"value": r["value"], "label": str(r["label"] if r["label"] not in (None, "") else r["value"])}
+        opts = [{"value": r["value"], "label": str(r["label"] if r["label"] not in (None, "") else r["value"]),
+                 **({"parent": r["parent"]} if "parent" in r else {})}
                 for r in rows if r["value"] is not None]
         return sorted(opts, key=lambda o: o["label"].lower()) + [{"value": Q.NULL_TOKEN, "label": Q.NULL_LABEL}]
 
@@ -298,7 +299,8 @@ async def meta(branch_id: Optional[int] = Query(None), user: CurrentUser = Depen
         "metrics": [{"key": k, "label": m.label, "format": m.format, "date_label": m.date_label, "better": m.better}
                     for k, m in Q.METRICS.items()],
         "default_metric": Q.DEFAULT_METRIC,
-        "filters": [{"key": k, "label": Q.DIMENSIONS[k].label, "options": options(rows)}
+        "filters": [{"key": k, "label": Q.DIMENSIONS[k].label, "options": options(rows),
+                     **({"depends_on": Q.DIMENSIONS[k].depends_on} if Q.DIMENSIONS[k].depends_on else {})}
                     for k, rows in zip(filter_keys, lists)],
         "breakdowns": [{"key": k, "label": d.label} for k, d in Q.DIMENSIONS.items()
                        if d.breakdown and not (d.all_branches_only and branch_id is not None)],
@@ -482,10 +484,10 @@ async def claim_list(req: ListRequest, user: CurrentUser = Depends(require_user)
 # ── Insurance company performance ─────────────────────────────────────────────
 
 async def compute_companies(req: InsuranceQuery) -> dict:
-    # The table compares companies, so the insurance-company filter is not applied to it
-    # (doctor / department filters are).
+    # The table compares companies, so the insurance-company and network filters are not
+    # applied to it (doctor / department filters are).
     req = InsuranceQuery(from_date=req.from_date, to_date=req.to_date, branch_id=req.branch_id,
-                         filters={k: v for k, v in req.filters.items() if k != "company"})
+                         filters={k: v for k, v in req.filters.items() if k not in ("company", "network")})
     cache_key = _key("companies:", req)
     hit = _cached(cache_key)
     if hit:

@@ -10,6 +10,8 @@
        A line is denied when its LATEST record carries a denial code.
      * every view gains readable names: company_name, doctor_name, branch_name
        (+ service_name and line_status on remittance), so Ask AI needs no joins.
+     * every view gains `network` (InsuranceCompany.Network; on remittance, Remittance.Network)
+       for the Network filter / "Group by Network" of the Claims trend.
    New view:
      * vw_Ins_PendingClaims  claims submitted with no remittance yet, with age.
    ============================================================================ */
@@ -24,7 +26,8 @@ SELECT x.TransactionDate AS dt, x.ClaimId AS claim_id, x.BranchId AS branch_id,
        ISNULL(bd.payer_share, 0) AS amount, sb.PatientId AS patient_id,
        0 AS denied, CAST(NULL AS varchar(50)) AS denial_code, CAST(NULL AS varchar(500)) AS denial_reason,
        CAST(NULL AS varchar(50)) AS service_code, CAST(NULL AS date) AS settlement_date,
-       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name
+       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name,
+       NULLIF(LTRIM(RTRIM(ic.Network)), '') AS network
 FROM dbo.EClaim_Submission x
 LEFT JOIN dbo.ServiceBill sb ON sb.Id = x.ServiceBillId
 LEFT JOIN dbo.Employee e ON e.Id = sb.DoctorId
@@ -47,7 +50,8 @@ SELECT ecr.TransactionDate AS dt, ecr.ClaimId AS claim_id, ecr.BranchId AS branc
        ISNULL(bd.payer_share, 0) AS amount, sb.PatientId AS patient_id,
        0 AS denied, CAST(NULL AS varchar(50)) AS denial_code, CAST(NULL AS varchar(500)) AS denial_reason,
        CAST(NULL AS varchar(50)) AS service_code, CAST(NULL AS date) AS settlement_date,
-       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name
+       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name,
+       NULLIF(LTRIM(RTRIM(ic.Network)), '') AS network
 FROM dbo.EClaim_Resubmission ecr
 LEFT JOIN dbo.ServiceBill sb ON sb.Id = ecr.ServiceBillId
 LEFT JOIN dbo.Employee e ON e.Id = sb.DoctorId
@@ -67,7 +71,8 @@ SELECT sb.BillDate AS dt, CAST(sb.Id AS varchar(50)) AS claim_id, sb.BranchId AS
        ISNULL(sb.NetAmount, 0) AS amount, sb.PatientId AS patient_id,
        0 AS denied, CAST(NULL AS varchar(50)) AS denial_code, CAST(NULL AS varchar(500)) AS denial_reason,
        CAST(NULL AS varchar(50)) AS service_code, CAST(NULL AS date) AS settlement_date,
-       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name
+       ic.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name,
+       NULLIF(LTRIM(RTRIM(ic.Network)), '') AS network
 FROM dbo.ServiceBill sb
 LEFT JOIN dbo.Employee e ON e.Id = sb.DoctorId
 LEFT JOIN dbo.InsuranceCompany ic ON ic.Id = sb.InsuranceCompanyId
@@ -87,7 +92,8 @@ SELECT r.TransactionDate AS dt, r.RemittanceId AS claim_id, r.BranchId AS branch
        r.Code AS service_code, r.SettlementDate AS settlement_date,
        icn.Name AS company_name, e.Name AS doctor_name, br.BranchName AS branch_name,
        svc.ServiceName AS service_name,
-       CASE WHEN NULLIF(LTRIM(RTRIM(r.DenialCode)), '') IS NULL THEN 'Paid' ELSE 'Denied' END AS line_status
+       CASE WHEN NULLIF(LTRIM(RTRIM(r.DenialCode)), '') IS NULL THEN 'Paid' ELSE 'Denied' END AS line_status,
+       NULLIF(LTRIM(RTRIM(r.Network)), '') AS network
 FROM dbo.Remittance r
 LEFT JOIN (SELECT Code, MIN(Id) AS Id FROM dbo.InsuranceCompany
            WHERE Code IS NOT NULL GROUP BY Code) ic ON ic.Code = r.SenderId

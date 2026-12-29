@@ -6,8 +6,9 @@ import "./MultiSelect.css";
 /**
  * Dropdown with checkboxes and search. Empty selection = "All".
  * options: [{ value, label, count? }]
+ * disabled + hint: greyed out, `hint` shown instead of "All" (e.g. "Pick an insurance company first").
  */
-export default function MultiSelect({ label, options, value = [], onChange }) {
+export default function MultiSelect({ label, options, value = [], onChange, disabled = false, hint }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const rootRef = useRef(null);
@@ -40,19 +41,23 @@ export default function MultiSelect({ label, options, value = [], onChange }) {
   };
 
   const summary =
-    value.length === 0
+    disabled && hint
+      ? hint
+      : value.length === 0
       ? "All"
       : value.length === 1
         ? options.find((o) => String(o.value) === String(value[0]))?.label ?? "1 selected"
         : `${value.length} selected`;
 
   return (
-    <div className={`multiselect${value.length ? " has-value" : ""}`} ref={rootRef}>
+    <div className={`multiselect${value.length ? " has-value" : ""}${disabled ? " is-disabled" : ""}`} ref={rootRef}>
       <button
         type="button"
         className="multiselect__trigger"
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={open && !disabled}
+        disabled={disabled}
+        title={disabled ? hint : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="multiselect__label">{label}:</span>
@@ -60,7 +65,7 @@ export default function MultiSelect({ label, options, value = [], onChange }) {
         <ChevronDown size={14} aria-hidden="true" />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <div className="multiselect__panel">
           {options.length > 8 && (
             <div className="multiselect__search">

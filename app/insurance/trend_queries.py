@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 # ── Sources (views from scripts/sql/005 + 006) ───────────────────────────────
-# Every view returns: dt, claim_id, branch_id, company_id, doctor_id, department, amount,
+# Every view returns: dt, claim_id, branch_id, company_id, network, doctor_id, department, amount,
 # patient_id, denied, denial_code, denial_reason, service_code, settlement_date (+ names).
 #   submissions    a claim counts once, on its FIRST active submission   (dt = submission date)
 #   resubmissions  every active resubmission                             (dt = resubmission date)
@@ -45,7 +45,18 @@ LABEL_JOINS: Dict[str, str] = {
     "doctor": "LEFT JOIN dbo.Employee de ON de.Id = s.doctor_id",
     "patient": "LEFT JOIN dbo.Patient dp ON dp.Id = s.patient_id",
     "branch": "LEFT JOIN dbo.BranchMaster dbr ON dbr.BranchId = s.branch_id",
+    # One insurance company = all InsuranceCompany rows with the same Code (or Name when Code is
+    # blank); there is one row per network. group_id = the lowest Id of the company's rows.
+    "company_group": """LEFT JOIN (SELECT Id, MIN(Id) OVER (PARTITION BY k) AS group_id, MIN(Name) OVER (PARTITION BY k) AS group_name
+           FROM (SELECT Id, Name, COALESCE(NULLIF(LTRIM(RTRIM(Code)), ''), Name) AS k
+                 FROM dbo.InsuranceCompany) x) dcg ON dcg.Id = s.company_id""",
 }
+
+# Rows of the same insurance company (all its networks) as any of the chosen Ids.
+COMPANY_KEY = "COALESCE(NULLIF(LTRIM(RTRIM({a}.Code)), ''), {a}.Name)"
+SAME_COMPANY_SQL = (
+    "s.company_id IN (SELECT g.Id FROM dbo.InsuranceCompany g WHERE " + COMPANY_KEY.format(a="g")
+    + " IN (SELECT " + COMPANY_KEY.format(a="c") + " FROM dbo.InsuranceCompany c WHERE c.Id IN :{param}))")
 
 
 # ── Trend metrics ─────────────────────────────────────────────────────────────
@@ -124,6 +135,13 @@ class Dimension:
     all_branches_only: bool = False
     # Options for the filter dropdown. {branch} → "AND <alias>.BranchId = :branch_id" or "".
     options_sql: str = ""
+    # Optional WHERE for chosen values ({param} = the bound list) and for "Not specified",
+    # when they differ from "<value_sql> IN (…)" / "<value_sql> IS NULL".
+    filter_sql: str = ""
+    null_sql: str = ""
+    # Dropdown that lists only the options of what is picked in another filter
+    # (its options_sql returns a `parent` column = that filter's value).
+    depends_on: Optional[str] = None
 
     @property
     def label_expr(self) -> str:
@@ -135,13 +153,26 @@ DIMENSIONS: Dict[str, Dimension] = {
         label="Branch", value_sql="s.branch_id", label_sql="dbr.BranchName", joins=("branch",),
         filter=False, all_branches_only=True,
     ),
+    # One entry per company (all its networks); filter values are the company's group_id.
     "company": Dimension(
-        label="Insurance Company", value_sql="s.company_id", label_sql="dic.Name", joins=("company",),
+        label="Insurance Company", value_sql="dcg.group_id", label_sql="dcg.group_name", joins=("company_group",),
+        filter_sql=SAME_COMPANY_SQL, null_sql="s.company_id IS NULL",
         options_sql="""
-SELECT ic.Id AS value, ic.Name AS label
+SELECT MIN(ic.Id) AS value, MIN(ic.Name) AS label
 FROM dbo.InsuranceCompany ic
 WHERE ic.Active = 1 OR EXISTS (SELECT 1 FROM dbo.ServiceBill sb
-                               WHERE sb.InsuranceCompanyId = ic.Id {branch_sb})""",
+                               WHERE sb.InsuranceCompanyId = ic.Id {branch_sb})
+GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(ic.Code)), ''), ic.Name)""",
+    ),
+    # Networks of the chosen companies (InsuranceCompany.Network; for remittances, Remittance.Network).
+    "network": Dimension(
+        label="Network", value_sql="s.network", depends_on="company",
+        options_sql="""
+SELECT DISTINCT g.group_id AS parent, LTRIM(RTRIM(c.Network)) AS value, LTRIM(RTRIM(c.Network)) AS label
+FROM (SELECT Id, Network, COALESCE(NULLIF(LTRIM(RTRIM(Code)), ''), Name) AS k FROM dbo.InsuranceCompany) c
+JOIN (SELECT COALESCE(NULLIF(LTRIM(RTRIM(Code)), ''), Name) AS k, MIN(Id) AS group_id
+      FROM dbo.InsuranceCompany GROUP BY COALESCE(NULLIF(LTRIM(RTRIM(Code)), ''), Name)) g ON g.k = c.k
+WHERE NULLIF(LTRIM(RTRIM(c.Network)), '') IS NOT NULL""",
     ),
     "doctor": Dimension(
         label="Doctor", value_sql="s.doctor_id", label_sql="de.Name", joins=("doctor",),
