@@ -67,3 +67,11 @@ export const runReport = (key, { params, drill = {}, page = 1, pageSize = 25 }, 
 /** Excel / PDF of a report. payload: { params, drill, branch_label, images } */
 export const downloadReport = (key, format, payload) =>
   downloadFile(`/api/reports/${key}/export/${format}`, payload, `${key}-report.${format}`);
+
+/** Compare Branches: { params, current: {from_date, to_date}, previous: {…}, branch_ids } → tables + charts */
+export const compareReport = (key, body, { signal } = {}) =>
+  apiPost(`/api/reports/${key}/compare`, body, { signal });
+
+/** AI findings for the same comparison (one small OpenAI call, cached 30 min on the server). */
+export const compareInsight = (key, body, { signal } = {}) =>
+  apiPost(`/api/reports/${key}/compare/insight`, body, { signal });

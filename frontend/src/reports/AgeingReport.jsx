@@ -30,7 +30,7 @@ const BUCKET_COLORS = {
 const CHART_TOP = 10;
 const PAGE_SIZE = 25;
 
-export default function AgeingReport({ report, sidebar }) {
+export default function AgeingReport({ report, sidebar, compare }) {
   const rootRef = useRef(null);
   const claimsRef = useRef(null);
   const { branchId, current } = useBranch();
@@ -117,9 +117,13 @@ export default function AgeingReport({ report, sidebar }) {
         {sidebar}
        <div className="rep-main">
         <div className="section-heading">
-          <h2>Pending claims by age</h2>
+          <div className="rep-heading">
+            <h2>Pending claims by age</h2>
+            {compare?.button}
+          </div>
           <ExportMenu onExport={exportReport} />
         </div>
+        {compare?.panel({ from: range.from, to: range.to })}
 
         {summary.error && (
           <div className="home-alert" role="alert">

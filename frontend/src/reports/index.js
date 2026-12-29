@@ -9,6 +9,10 @@ import AgeingReport from "./AgeingReport.jsx";
  * Each view gets { report, picker } and draws the whole page (hero, filters,
  * drill-down, export). `picker` is the report dropdown to place in its hero.
  *
+ * `compare` (or null): Compare Branches, shared by all reports (ReportsPage.jsx). Put
+ * {compare?.button} next to the main heading and {compare?.panel({ from, to, params })}
+ * under it; from/to are the report's dates, params any other filters its backend needs.
+ *
  * To add a report: create <Name>Report.jsx here and add it below.
  */
 export const REPORT_VIEWS = {

@@ -595,6 +595,8 @@ async def export(fmt: Literal["xlsx", "pdf"], req: ExportRequest, user: CurrentU
 #   GET  /api/reports                          reports this login may open (the report menu)
 #   POST /api/reports/{report}                 run a report → data for the screen at one drill level
 #   POST /api/reports/{report}/export/{xlsx|pdf}
+#   POST /api/reports/{report}/compare         Compare Branches: tables + line charts (2 SP runs)
+#   POST /api/reports/{report}/compare/insight AI findings on that comparison (1 small OpenAI call)
 #
 # Access: every report has ROLES in its file (None = every login). Admin and staff are
 # always held to their own branch (resolve_branch), same as the Insurance page.
@@ -679,3 +681,98 @@ async def export_report(report_key: str, fmt: Literal["xlsx", "pdf"], req: Repor
              else "application/pdf")
     return Response(content, media_type=media, headers={
         "Content-Disposition": f'attachment; filename="{report.KEY}-report-{stamp}.{fmt}"'})
+
+
+# ── Compare Branches (any report with compare() in its file) ──────────────────
+
+MAX_COMPARE_BRANCHES = 8
+INSIGHT_TTL_SECONDS = 1800       # same comparison within 30 minutes → no new OpenAI call
+_insights: Dict[str, Tuple[float, dict]] = {}
+
+
+class ComparePeriod(BaseModel):
+    from_date: dt.date
+    to_date: dt.date
+
+
+class CompareRequest(BaseModel):
+    params: Dict[str, Any] = Field(default_factory=dict, description="The report's other filters, as on screen")
+    current: ComparePeriod
+    previous: ComparePeriod
+    branch_ids: List[int] = Field(default_factory=list, description="Empty = all branches (up to 8)")
+
+
+def _period_label(p: ComparePeriod) -> str:
+    return f"{p.from_date:%d %b %Y} – {p.to_date:%d %b %Y}"
+
+
+async def _branches_for(ids: List[int]) -> List[dict]:
+    sql = "SELECT BranchId AS id, BranchName AS name FROM dbo.BranchMaster{where} ORDER BY BranchName"
+    rows = await _run("report branches", sql.format(where=" WHERE BranchId IN :ids" if ids else ""),
+                      {"ids": ids} if ids else {}, ["ids"] if ids else [])
+    if ids:                                          # keep the order the user picked
+        by_id = {r["id"]: r for r in rows}
+        rows = [by_id[i] for i in ids if i in by_id]
+    if not rows:
+        raise HTTPException(400, "None of the chosen branches exist.")
+    if len(rows) > MAX_COMPARE_BRANCHES:
+        raise HTTPException(400, f"Pick up to {MAX_COMPARE_BRANCHES} branches to compare.")
+    return rows
+
+
+async def _comparison(report_key: str, req: CompareRequest, user: CurrentUser) -> Tuple[Any, dict]:
+    report = reports.get_report(report_key, user)
+    if not reports.can_compare(report, user):
+        raise HTTPException(403, "Compare Branches is not available for your login.")
+    periods = {}
+    for name, p in (("current", req.current), ("previous", req.previous)):
+        _check_range(p.from_date, p.to_date)
+        try:
+            periods[name] = report.period_params(req.params, p.from_date, p.to_date)
+            periods[name].check()
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            raise HTTPException(400, f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}")
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    key = "compare:" + report.KEY + req.model_dump_json()
+    hit = _cached(key)
+    if hit is not None:
+        return report, hit
+    branches = await _branches_for(req.branch_ids)
+    current, previous = await asyncio.gather(_report_data(report, periods["current"]),
+                                             _report_data(report, periods["previous"]))
+    labels = {"current": _period_label(req.current), "previous": _period_label(req.previous)}
+    result = report.compare(current, previous, branches, labels)
+    result["periods"] = {name: {"from": p.from_date.isoformat(), "to": p.to_date.isoformat(),
+                                "as_of": periods[name].model_dump().get("as_of"), "label": labels[name]}
+                         for name, p in (("current", req.current), ("previous", req.previous))}
+    return report, _store(key, result)
+
+
+@reports_router.post("/{report_key}/compare")
+async def compare_branches(report_key: str, req: CompareRequest, user: CurrentUser = Depends(require_user)):
+    from app.config import get_settings
+
+    _, result = await _comparison(report_key, req, user)
+    return {**{k: v for k, v in result.items() if k != "ai_input"},
+            "insight_available": bool(get_settings().openai_api_key)}
+
+
+@reports_router.post("/{report_key}/compare/insight")
+async def compare_insight(report_key: str, req: CompareRequest, user: CurrentUser = Depends(require_user)):
+    report, result = await _comparison(report_key, req, user)
+    key = report.KEY + json.dumps(result["ai_input"], sort_keys=True, default=str)
+    hit = _insights.get(key)
+    if hit and time.monotonic() - hit[0] < INSIGHT_TTL_SECONDS:
+        return {**hit[1], "cached": True}
+    try:
+        answer = await reports.write_insight(report, result["ai_input"])
+    except Exception as exc:
+        logger.warning("[Reports] %s insight failed: %s", report.KEY, exc)
+        raise HTTPException(503, f"AI findings are unavailable right now: {str(exc)[:200]}")
+    if len(_insights) > 200:
+        _insights.clear()
+    _insights[key] = (time.monotonic(), answer)
+    return {**answer, "cached": False}

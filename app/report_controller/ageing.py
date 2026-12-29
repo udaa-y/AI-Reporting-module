@@ -24,6 +24,7 @@ KEY = "ageing"
 TITLE = "Ageing Report"
 DESCRIPTION = "Pending insurance claims by company and network, aged Over 30 / 60 / 90 / 120 days"
 ROLES = None            # None = every login. Example: ("superadmin", "admin")
+COMPARE_ROLES = ("superadmin",)     # who sees "Compare Branches" (admins / staff only see one branch)
 
 PROCEDURE = ("EXEC dbo.SP_Ageing_Report_V2 @SubmissionFromDate = ?, @SubmissionToDate = ?, "
              "@BranchId = ?, @AsOfDate = ?")
@@ -100,7 +101,8 @@ def run(params: Params) -> dict:
         params.as_of,                                               # NULL → the SP uses today
     ])
     networks = [_network_row(r) for r in find_result(sets, *PENDING_NETWORKS)]
-    claims = [{c["key"]: r.get(c["column"]) for c in CLAIM_COLUMNS} for r in find_result(sets, *PENDING_CLAIMS)]
+    claims = [{**{c["key"]: r.get(c["column"]) for c in CLAIM_COLUMNS}, "branch_id": r.get("Branch Id")}
+              for r in find_result(sets, *PENDING_CLAIMS)]
     return {"companies": _companies(networks), "claims": claims,
             "as_of": (params.as_of or dt.date.today()).isoformat()}
 
@@ -178,3 +180,128 @@ def view(data: dict, drill: Dict[str, Any], page: int = 1, page_size: int = 25) 
                    "written_off": round(sum(_num(r["written_off"]) for r in rows), 2),
                    "pending": round(sum(_num(r["pending"]) for r in rows), 2)},
     }
+
+
+# ── Compare Branches ──────────────────────────────────────────────────────────
+# Used by POST /api/reports/ageing/compare (the panel itself is in ReportsPage.jsx).
+# Everything is worked out from the SP's pending claim lines ([Branch Id] column):
+# two SP runs (this period + compare period, all branches), split by branch here.
+
+COMPARE_METRICS = [
+    {"key": "claims", "label": "Pending claims", "format": "number", "better": "lower"},
+    {"key": "total", "label": "Total pending", "format": "currency", "better": "lower"},
+] + [{"key": b["key"], "label": b["label"], "format": "currency", "better": "lower", "hint": b["days"]}
+     for b in BUCKETS]
+
+AGE_KEY = {b["label"]: b["key"] for b in BUCKETS}          # SP's AGE text → bucket key
+TOP_COMPANIES = 8          # companies in the "by insurance company" table
+AI_TOP_COMPANIES = 4       # per branch, sent to the AI (keeps the prompt small)
+
+# What the AI is told about this report (the data itself is sent as compact JSON).
+COMPARE_NOTES = (
+    "Report: insurance claims ageing. 'Pending' = claimed amount not yet paid or written off. "
+    "Buckets by days since first submission: w30 = 0-30, o30 = 31-60, o60 = 61-90, o90 = 91-120, o120 = over 120. "
+    "'now' = claims first submitted in this period, aged as of its end; 'before' = the same for the compare period. "
+    "Lower pending is better; money moving into o90/o120 is worse (older claims are harder to collect)."
+)
+
+
+def period_params(base: Dict[str, Any], from_date: dt.date, to_date: dt.date) -> Params:
+    """Filters for one compare period: all branches, aged as of the period's end (or today)."""
+    return Params(**{**base, "from_date": from_date, "to_date": to_date,
+                     "as_of": min(to_date, dt.date.today()), "branch_id": None})
+
+
+def _empty() -> dict:
+    return {"claims": 0, "total": 0.0, **{b["key"]: 0.0 for b in BUCKETS}, "companies": {}}
+
+
+def _by_branch(data: dict, branch_ids: List[int]) -> Dict[int, dict]:
+    out = {bid: _empty() for bid in branch_ids}
+    for c in data["claims"]:
+        acc = out.get(c.get("branch_id"))
+        if acc is None:
+            continue
+        amount = _num(c["pending"])
+        acc["claims"] += 1
+        acc["total"] += amount
+        acc[AGE_KEY.get(c["age"], "within_30")] += amount
+        company = c["company"] or UNKNOWN
+        acc["companies"][company] = acc["companies"].get(company, 0.0) + amount
+    for acc in out.values():
+        for k in ["total"] + [b["key"] for b in BUCKETS]:
+            acc[k] = round(acc[k], 2)
+    return out
+
+
+def _pct(now, before) -> Optional[float]:
+    return None if not before else round((now - before) / before * 100, 1)
+
+
+def compare(current: dict, previous: dict, branches: List[dict], periods: Dict[str, str]) -> dict:
+    """
+    branches: [{id, name}] in the order to show; periods: {"current": label, "previous": label}.
+    Returns the generic compare shape the panel draws (metrics table, line charts,
+    breakdown table) plus `ai_input`, the compact summary sent to the AI.
+    """
+    ids = [b["id"] for b in branches]
+    cur, prev = _by_branch(current, ids), _by_branch(previous, ids)
+    keys = [m["key"] for m in COMPARE_METRICS]
+
+    rows = [{"id": b["id"], "name": b["name"],
+             "current": {k: cur[b["id"]][k] for k in keys},
+             "previous": {k: prev[b["id"]][k] for k in keys},
+             "change": {k: _pct(cur[b["id"]][k], prev[b["id"]][k]) for k in keys}}
+            for b in branches]
+
+    bucket_labels = [b["label"] for b in BUCKETS]
+    charts = [
+        {"key": "total", "title": "Total pending by branch",
+         "subtitle": "Compare period → this period, one line per branch",
+         "format": "currency", "categories": [periods["previous"], periods["current"]],
+         "series": [{"name": b["name"], "group": b["id"],
+                     "data": [prev[b["id"]]["total"], cur[b["id"]]["total"]]} for b in branches]},
+        {"key": "profile", "title": "Ageing profile by branch",
+         "subtitle": "Pending amount in each age bucket · solid = this period, dashed = compare period",
+         "format": "currency", "categories": bucket_labels,
+         "series": [{"name": b["name"], "group": b["id"], "data": [cur[b["id"]][k["key"]] for k in BUCKETS]}
+                    for b in branches]
+                   + [{"name": b["name"], "group": b["id"], "dashed": True,
+                       "data": [prev[b["id"]][k["key"]] for k in BUCKETS]} for b in branches]},
+    ]
+
+    # Pending amount by insurance company: biggest companies (this period) across the chosen branches.
+    totals: Dict[str, float] = {}
+    for bid in ids:
+        for name, amount in cur[bid]["companies"].items():
+            totals[name] = totals.get(name, 0.0) + amount
+    top = sorted(totals, key=lambda n: -totals[n])[:TOP_COMPANIES]
+    breakdown = {
+        "title": "Pending amount by insurance company",
+        "subtitle": f"Top {len(top)} companies this period · change vs compare period",
+        "format": "currency",
+        "rows": [{"label": name, "cells": {str(bid): {
+            "current": round(cur[bid]["companies"].get(name, 0.0), 2),
+            "previous": round(prev[bid]["companies"].get(name, 0.0), 2),
+            "change": _pct(cur[bid]["companies"].get(name, 0.0), prev[bid]["companies"].get(name, 0.0)),
+        } for bid in ids}} for name in top],
+    }
+
+    # Compact numbers for the AI: whole AED, short keys, top insurers only.
+    short = {"claims": "claims", "total": "total", "within_30": "w30", "over_30": "o30",
+             "over_60": "o60", "over_90": "o90", "over_120": "o120"}
+
+    def brief(acc):
+        return {short[k]: round(acc[k]) for k in keys}
+
+    ai_input = {
+        "periods": {"now": periods["current"], "before": periods["previous"]},
+        "branches": [{
+            "name": b["name"], "now": brief(cur[b["id"]]), "before": brief(prev[b["id"]]),
+            "top_insurers_now_vs_before": [
+                [n, round(cur[b["id"]]["companies"][n]), round(prev[b["id"]]["companies"].get(n, 0))]
+                for n in sorted(cur[b["id"]]["companies"], key=lambda n: -cur[b["id"]]["companies"][n])[:AI_TOP_COMPANIES]],
+        } for b in branches],
+    }
+    return {"metrics": COMPARE_METRICS, "branches": rows, "charts": charts, "breakdown": breakdown,
+            "ai_input": ai_input}

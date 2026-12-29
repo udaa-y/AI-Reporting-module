@@ -21,12 +21,12 @@ SETTLED_CLAIMS = ["S.No.", "Claim Id", "Settlement Date", "Payment Amount", "AGE
 PENDING_NET = ["Insurance Company", "Network", "Pending Claims", "Total Amount", "Over 30", "Over 60", "Over 90", "Over 120"]
 PENDING_CLAIMS = ["S.No.", "Claim Id", "Patient Name", "Doctor Name", "Insurance Company", "Network", "Service (s)",
                   "Submission Date", "Last Remittance Date", "Claimed Amount", "Paid Amount", "Written Off Amount",
-                  "Pending Amount", "Denied Services", "Pending Days", "AGE"]
+                  "Pending Amount", "Denied Services", "Pending Days", "AGE", "Branch Id"]
 
 
-def _claim(i, company, network, pending, days):
+def _claim(i, company, network, pending, days, branch=1, age="Over 30"):
     return dict(zip(PENDING_CLAIMS, [i, f"C{i}", f"Patient {i}", "Dr A", company, network, "Consultation",
-                                     "2026-01-05", None, pending + 10, 10, 0, pending, 0, days, "Over 30"]))
+                                     "2026-01-05", None, pending + 10, 10, 0, pending, 0, days, age, branch]))
 
 
 def fake_procedure(name, sql, params):
@@ -36,8 +36,10 @@ def fake_procedure(name, sql, params):
         dict(zip(PENDING_NET, ["Daman", "Silver", 1, 1000.0, 0, 0, 1000.0, 0])),
         dict(zip(PENDING_NET, ["ADNIC", "Unknown", 1, 50.0, 0, 0, 0, 0])),
     ]
-    claims = [_claim(1, "Daman", "Gold", 100, 40), _claim(2, "Daman", "Gold", 200, 150),
-              _claim(3, "Daman", "Silver", 1000, 100), _claim(4, "ADNIC", "Unknown", 50, 10)]
+    claims = [_claim(1, "Daman", "Gold", 100, 40), _claim(2, "Daman", "Gold", 200, 150, 2, "Over 120"),
+              _claim(3, "Daman", "Silver", 1000, 100, 2, "Over 90"), _claim(4, "ADNIC", "Unknown", 50, 10, 1, "Within 30")]
+    if params[3] is not None and str(params[3]) < "2026-01-01":       # the compare period: smaller numbers
+        claims = [_claim(1, "Daman", "Gold", 50, 40), _claim(4, "ADNIC", "Unknown", 50, 10, 2, "Within 30")]
     # Order as the SP sends them; the settled ones must be ignored.
     return [{"columns": SETTLED_NET, "rows": [dict(zip(SETTLED_NET, ["X", "Y", 9, 9, 9, 9, 9, 9]))]},
             {"columns": SETTLED_CLAIMS, "rows": []},
@@ -45,10 +47,18 @@ def fake_procedure(name, sql, params):
             {"columns": PENDING_CLAIMS, "rows": claims}]
 
 
+def fake_branches(name, sql, params, expanding=()):
+    assert "BranchMaster" in sql
+    rows = [{"id": 1, "name": "Downtown"}, {"id": 2, "name": "Marina"}, {"id": 3, "name": "Airport"}]
+    return [r for r in rows if not params.get("ids") or r["id"] in params["ids"]]
+
+
 @pytest.fixture
 def client(monkeypatch):
     def make(role="superadmin", branch=None):
         monkeypatch.setattr(rc, "run_procedure", fake_procedure)
+        monkeypatch.setattr(ins, "_fetch", fake_branches)
+        ins._insights.clear()
         app = FastAPI()
         app.include_router(ins.reports_router)
         app.dependency_overrides[require_user] = lambda: CurrentUser(
@@ -129,3 +139,56 @@ def test_excel_and_pdf_exports(client):
     assert wb["Pending Claims"].max_row >= 4 + 4
     p = c.post("/api/reports/ageing/export/pdf", json={"params": P, "drill": {"company": "Daman"}})
     assert p.status_code == 200 and p.content[:4] == b"%PDF"
+
+
+C = {"params": {}, "current": {"from_date": "2026-01-01", "to_date": "2026-03-31"},
+     "previous": {"from_date": "2025-10-01", "to_date": "2025-12-31"}, "branch_ids": [1, 2]}
+
+
+def test_compare_branches_splits_by_branch_and_period(client):
+    c = client()
+    assert c.get("/api/reports").json()["reports"][0]["can_compare"] is True
+    d = c.post("/api/reports/ageing/compare", json=C).json()
+    assert [b["name"] for b in d["branches"]] == ["Downtown", "Marina"]
+    down, marina = d["branches"]
+    assert down["current"]["total"] == 150 and down["previous"]["total"] == 50 and down["change"]["total"] == 200.0
+    assert marina["current"]["over_120"] == 200 and marina["current"]["over_90"] == 1000
+    assert marina["previous"]["within_30"] == 50
+    assert [ch["key"] for ch in d["charts"]] == ["total", "profile"]
+    assert d["charts"][0]["series"][1]["data"] == [50, 1200]
+    assert len(d["charts"][1]["series"]) == 4 and d["charts"][1]["series"][2]["dashed"]
+    assert d["breakdown"]["rows"][0]["label"] == "Daman"
+    assert "ai_input" not in d
+    # 2 SP runs, all branches, each aged as of its period end
+    assert sorted(str(p[3]) for _, _, p in CALLS) == ["2025-12-31", "2026-03-31"]
+    assert all(p[2] == -1 for _, _, p in CALLS)
+
+
+def test_compare_insight_is_cached_and_small(client, monkeypatch):
+    sent = []
+
+    async def fake_insight(report, ai_input):
+        sent.append(ai_input)
+        return {"text": "Marina got worse.\n- Over 120 rose.\nAction: chase Daman.", "model": "m",
+                "input_tokens": 300, "output_tokens": 60}
+    monkeypatch.setattr(rc, "write_insight", fake_insight)
+    c = client()
+    a = c.post("/api/reports/ageing/compare/insight", json=C).json()
+    b = c.post("/api/reports/ageing/compare/insight", json=C).json()
+    assert a["text"].startswith("Marina") and not a["cached"] and b["cached"]
+    assert len(sent) == 1
+    import json
+    payload = json.dumps(sent[0])
+    assert "Patient" not in payload and "C1" not in payload          # no claim lines / patient data
+    assert len(payload) < 1500
+
+
+def test_compare_is_super_admin_only_and_capped(client):
+    c = client(role="admin", branch=1)
+    assert c.get("/api/reports").json()["reports"][0]["can_compare"] is False
+    assert c.post("/api/reports/ageing/compare", json=C).status_code == 403
+    c = client()
+    many = {**C, "branch_ids": list(range(1, 4))}
+    assert c.post("/api/reports/ageing/compare", json=many).status_code == 200
+    bad = {**C, "current": {"from_date": "2026-03-01", "to_date": "2026-01-01"}}
+    assert c.post("/api/reports/ageing/compare", json=bad).status_code == 400
