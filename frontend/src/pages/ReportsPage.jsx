@@ -204,7 +204,7 @@ function ComparePanel({ report, defaults, minimised, onMinimise, onClose }) {
       <header className="cmp-panel__head">
         <div>
           <h2 className="panel__title"><GitCompareArrows size={17} aria-hidden="true" /> Compare branches</h2>
-          {data && <p className="panel__subtitle">{data.periods.current.label} vs {data.periods.previous.label}</p>}
+          
         </div>
         <div className="cmp-panel__tools">
           <button type="button" className="rep-close" onClick={onMinimise} aria-label={minimised ? "Expand" : "Minimise"}
@@ -219,18 +219,19 @@ function ComparePanel({ report, defaults, minimised, onMinimise, onClose }) {
 
       <div className="cmp-panel__body" hidden={minimised}>
         <div className="cmp-controls">
+          
           <PeriodPicker label="This period" value={current} onChange={setCurrent} />
+          
           <PeriodPicker label="Compare with" value={previous} onChange={setPrevious}>
+            
+          </PeriodPicker>
+          <div className="cmp-branches">
             <div className="cmp-quick">
               <button type="button" onClick={() => validPeriod(current) && setPrevious(periodBefore(current.from, current.to))}>
                 Period before
               </button>
-              <button type="button" onClick={() => validPeriod(current) && setPrevious(yearBefore(current.from, current.to))}>
-                Year before
-              </button>
+          
             </div>
-          </PeriodPicker>
-          <div className="cmp-branches">
             <MultiSelect label="Branches" value={picked} onChange={setPicked}
                          options={branches.map((b) => ({ value: b.id, label: b.name }))} />
             {picked.length > MAX_BRANCHES && <span className="cmp-warn">Pick up to {MAX_BRANCHES}</span>}
@@ -347,7 +348,7 @@ function BreakdownTable({ data, colorOf }) {
 /** AI write-up: headline, "- " bullets, "Action:" line. */
 function Insight({ res, available }) {
   if (!available) {
-    return <div className="cmp-insight is-muted"><Sparkles size={15} /> AI findings are off (no OpenAI key set).</div>;
+    return <div className="cmp-insight is-muted"><Sparkles size={15} /> Comparison Data</div>;
   }
   if (res.error) {
     return (

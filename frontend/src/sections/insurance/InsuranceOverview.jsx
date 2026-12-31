@@ -52,7 +52,22 @@ export default function InsuranceOverview({ range, branchId, branchLabel }) {
     setFilters((f) => {
       const current = f.company ?? [];
       const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
-      return { ...f, company: next };
+      // Keep only networks that still belong to a picked company (none picked → no network filter).
+      const options = meta.data?.filters.find((x) => x.key === "network")?.options ?? [];
+      const network = (f.network ?? []).filter((n) => options.some(
+        (o) => o.value === n && (n === NULL_TOKEN ? next.length > 0 : next.includes(o.parent))));
+      return { ...f, company: next, network };
+    });
+    setLevels((ls) => ls.slice(0, 1).map((l) => (l.granularity === "list" ? rootLevel(range) : l)));
+    document.getElementById("ins-trend")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  // Network row of the company table: trend filtered to that company + network (click again to undo).
+  const filterNetwork = (id, network) => {
+    const company = id === -1 ? NULL_TOKEN : id;
+    const net = network ?? NULL_TOKEN;
+    setFilters((f) => {
+      const same = f.company?.length === 1 && f.company[0] === company && f.network?.length === 1 && f.network[0] === net;
+      return same ? { ...f, network: [] } : { ...f, company: [company], network: [net] };
     });
     setLevels((ls) => ls.slice(0, 1).map((l) => (l.granularity === "list" ? rootLevel(range) : l)));
     document.getElementById("ins-trend")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -117,7 +132,7 @@ export default function InsuranceOverview({ range, branchId, branchLabel }) {
       {meta.error && <p className="appt-message is-error">Filters unavailable: {meta.error.message}</p>}
 
       <CompanyPerformance range={range} branchId={branchId} filters={filters}
-                          selected={selectedCompanies} onToggleCompany={toggleCompany} />
+                          selected={selectedCompanies} onToggleCompany={toggleCompany} onFilterNetwork={filterNetwork} />
     </div>
   );
 }

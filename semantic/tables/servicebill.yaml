@@ -62,6 +62,11 @@ columns:
   IS_NULLABLE: 'YES'
   description: This is the amount that was written off for the service bill. Column WriteoffAmount
 
+- name: VerifiedBy
+  type: int
+  IS_NULLABLE: 'YES'
+  description: This is the employee id of the person who verified the service bill. this value comes from the Employee table. This links the service bill to a specific employee who verified it. Column VerifiedBy  
+
 branch_column: BranchId             
 
 business_notes: for a user query, never return any ID or TPS_Id column in the output. It is an internal identifier and should not be exposed to end users.

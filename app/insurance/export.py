@@ -84,6 +84,19 @@ def _trend_rows(trend: dict) -> (List[str], List[List[Any]]):
     return head, rows
 
 
+def comp_has_networks(comp: dict) -> bool:
+    return any(r.get("networks") for r in comp["rows"])
+
+
+def _company_lines(comp: dict) -> list:
+    """("company" | "network" | "total", record) in table order: each company, then its networks."""
+    lines = []
+    for rec in comp["rows"]:
+        lines.append(("company", rec))
+        lines += [("network", n) for n in rec.get("networks") or []]
+    return lines + [("total", comp["totals"])]
+
+
 # ── Excel ─────────────────────────────────────────────────────────────────────
 
 def build_xlsx(ctx: dict) -> bytes:
@@ -186,15 +199,26 @@ def build_xlsx(ctx: dict) -> bytes:
     ws["A1"].font = Font(bold=True, size=13, color=NAVY)
     cols = comp["columns"]
     header(ws, 3, [c["label"] for c in cols])
-    for r, rec in enumerate(comp["rows"] + [comp["totals"]], 4):
+    # Each company, then its networks folded under it (Excel's +/- outline buttons).
+    ws.sheet_properties.outlinePr.summaryBelow = False
+    r = 3
+    for kind, rec in _company_lines(comp):
+        r += 1
         for c, col in enumerate(cols, 1):
-            cell = ws.cell(row=r, column=c, value=rec.get(col["key"]))
+            value = rec.get("network") if kind == "network" and col["key"] == "company" else rec.get(col["key"])
+            cell = ws.cell(row=r, column=c, value=value)
             if col["format"] in num_formats:
                 cell.number_format = num_formats[col["format"]]
-            if rec is comp["totals"]:
+            if kind == "total":
                 cell.font, cell.fill = Font(bold=True), total_fill
+            elif kind == "company" and comp_has_networks(comp):
+                cell.font = Font(bold=True)
+            elif kind == "network" and c == 1:
+                cell.alignment = Alignment(indent=2)
+        if kind == "network":
+            ws.row_dimensions[r].outlineLevel = 1
     ws.freeze_panes = "B4"
-    ws.auto_filter.ref = f"A3:{get_column_letter(len(cols))}{3 + len(comp['rows'])}"
+    ws.auto_filter.ref = f"A3:{get_column_letter(len(cols))}{r - 1}"
     widths(ws, {c: (34 if c == 1 else 15) for c in range(1, len(cols) + 1)})
 
     # Claim lines
@@ -401,9 +425,22 @@ def build_pdf(ctx: dict) -> bytes:
     if img:
         story += [img, Spacer(1, 6)]
     cols = comp["columns"]
-    rows = [[fmt_value(rec.get(c["key"]), c["format"]) for c in cols] for rec in comp["rows"] + [comp["totals"]]]
-    story.append(data_table([c["label"] for c in cols], rows, widths_for([c["format"] for c in cols]),
-                            total_last=True))
+    lines = _company_lines(comp)
+    rows = [[("\u00a0" * 6 + str(rec.get("network"))) if kind == "network" and c["key"] == "company"
+             else fmt_value(rec.get(c["key"]), c["format"]) for c in cols] for kind, rec in lines]
+    table = data_table([c["label"] for c in cols], rows, widths_for([c["format"] for c in cols]), total_last=True)
+    if comp_has_networks(comp):          # companies in bold, their networks shaded under them
+        extra = []
+        for i, (kind, _) in enumerate(lines[:-1], 1):
+            if kind == "company":
+                extra.append(("FONT", (0, i), (-1, i), "Helvetica-Bold", 7.5))
+            else:
+                extra.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#F3F7FC")))
+                extra.append(("TEXTCOLOR", (0, i), (-1, i), muted))
+        table.setStyle(TableStyle(extra))
+    story.append(table)
+    if comp_has_networks(comp):
+        story.append(Paragraph("Network rows are listed under their company.", small))
 
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=margin, rightMargin=margin,

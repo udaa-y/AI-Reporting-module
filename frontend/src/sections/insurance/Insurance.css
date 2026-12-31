@@ -62,7 +62,12 @@
 @keyframes ins-spin { to { transform: rotate(360deg); } }
 
 /* Company table */
-.ins-company-table { margin-top: 14px; }
+/* Insurance company table — expand naturally inside the panel */
+.ins-company-table {
+  margin-top: 14px;
+  max-height: none;
+  overflow: visible;
+}
 
 .ins-sort {
   display: inline-flex;
@@ -86,3 +91,36 @@
 }
 
 .data-table td.ins-denied { color: var(--color-negative); font-weight: 600; }
+
+/* Company table: networks under each company (CompanyPerformance.jsx) */
+.ins-caret { display: inline-flex; width: 18px; vertical-align: -2px; color: var(--sky-500); }
+.ins-net-count {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--sky-50);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.data-table tr.ins-network td { background: var(--sky-50); color: var(--color-text-muted); }
+.data-table tr.ins-network td:first-child { padding-left: 46px; color: var(--color-text); }
+.data-table tr.ins-network:hover td { background: var(--sky-100); }
+.data-table tr.ins-network.is-selected td { background: var(--sky-100); }
+.ins-filter-btn {
+  display: inline-flex;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--color-text-subtle);
+}
+.ins-filter-btn:hover { color: var(--sky-500); background: var(--sky-50); }
+.ins-filter-btn.is-on { border-color: var(--sky-500); background: var(--sky-500); color: var(--white); }
+/* Company table: wrap headers and long names so it fits without sideways scrolling */
+.ins-company-table th { white-space: normal; vertical-align: bottom; }
+.ins-company-table th,
+.ins-company-table td { padding-left: 10px; padding-right: 10px; }
+.ins-company-table td:first-child { min-width: 170px; white-space: normal; }
+.ins-company-table .ins-net-count { display: inline-block; margin: 2px 0 0 18px; }
+.data-table tr.ins-network td.neg { color: var(--color-negative); }

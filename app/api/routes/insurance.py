@@ -495,18 +495,7 @@ async def compute_companies(req: InsuranceQuery) -> dict:
     where, params, expanding, _ = _where(req, req.from_date, req.to_date)
     rows = (await _gather("insurance company performance",
                           _run("companies", Q.COMPANY_PERFORMANCE.format(where=where), params, expanding)))[0]
-    out = []
-    for r in rows:
-        name = r.get("company") or Q.NULL_LABEL
-        out.append({
-            **r,
-            "company": name,
-            "denial_rate": _pct(r["denied_claims"], r["remitted_claims"]),
-            "collection_rate": _pct(r["received_amount"], r["claimed_amount"]),
-            "avg_days_to_remittance": (round(r["avg_days_to_remittance"], 1)
-                                       if r.get("avg_days_to_remittance") is not None else None),
-        })
-    out.sort(key=lambda r: (r["claimed_amount"], r["received_amount"]), reverse=True)
+    out = _company_rows(rows)
     sums = {k: sum(r[k] or 0 for r in out) for k in (
         "claims_submitted", "claimed_amount", "remitted_claims", "received_amount", "denied_claims",
         "resubmitted_claims", "pending_claims", "pending_amount")}
@@ -514,6 +503,57 @@ async def compute_companies(req: InsuranceQuery) -> dict:
               "denial_rate": _pct(sums["denied_claims"], sums["remitted_claims"]),
               "collection_rate": _pct(sums["received_amount"], sums["claimed_amount"])}
     return _store(cache_key, {"rows": out, "totals": totals, "columns": COMPANY_COLUMNS})
+
+
+_COMPANY_SUMS = ("claims_submitted", "claimed_amount", "remitted_claims", "received_amount", "denied_claims",
+                 "resubmitted_claims", "pending_claims", "pending_amount")
+
+
+def _with_rates(r: dict) -> dict:
+    days = r.get("avg_days_to_remittance")
+    return {**r,
+            "denial_rate": _pct(r["denied_claims"], r["remitted_claims"]),
+            "collection_rate": _pct(r["received_amount"], r["claimed_amount"]),
+            "avg_days_to_remittance": round(days, 1) if days is not None else None}
+
+
+def _roll_up(parts: List[dict]) -> dict:
+    """Sum of several rows; average days weighted by the claims behind each average."""
+    out = {k: sum(p.get(k) or 0 for p in parts) for k in _COMPANY_SUMS}
+    weighted = [(p["avg_days_to_remittance"], p.get("tat_claims") or 1)
+                for p in parts if p.get("avg_days_to_remittance") is not None]
+    weight = sum(w for _, w in weighted)
+    out["avg_days_to_remittance"] = sum(d * w for d, w in weighted) / weight if weight else None
+    out["tat_claims"] = sum(p.get("tat_claims") or 0 for p in parts)
+    return out
+
+
+def _company_rows(rows: List[dict]) -> List[dict]:
+    """
+    The SP returns one row per company x network; this gives one row per company with its
+    networks under `networks` (biggest claimed amount first). Network names that differ only
+    in letter case / spaces are merged; no network = "Not specified".
+    """
+    companies: Dict[Any, dict] = {}
+    for r in rows:
+        c = companies.setdefault(r.get("company_id"), {"name": r.get("company"), "networks": {}})
+        c["name"] = c["name"] or r.get("company")
+        raw = (r.get("network") or "").strip()
+        n = c["networks"].setdefault(raw.lower(), {"label": raw or Q.NULL_LABEL, "parts": []})
+        n["parts"].append(r)
+    out = []
+    for company_id, c in companies.items():
+        networks = [_with_rates({**_roll_up(n["parts"]), "network": n["label"],
+                                 "network_value": n["parts"][0].get("network") and n["label"],
+                                 "company_id": company_id})
+                    for n in c["networks"].values()]
+        networks.sort(key=lambda r: (r["claimed_amount"], r["received_amount"]), reverse=True)
+        has_networks = not (len(networks) == 1 and networks[0]["network"] == Q.NULL_LABEL)
+        out.append(_with_rates({**_roll_up([p for n in c["networks"].values() for p in n["parts"]]),
+                                "company_id": company_id, "company": c["name"] or Q.NULL_LABEL,
+                                "has_networks": has_networks, "networks": networks if has_networks else []}))
+    out.sort(key=lambda r: (r["claimed_amount"], r["received_amount"]), reverse=True)
+    return out
 
 
 # (key, header, format) — table and export columns.
